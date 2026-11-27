@@ -1477,6 +1477,56 @@ def checkout_view(request):
                 })
             return redirect('order_confirmation', order_id=order.id)
 
+        use_ekqr = (active_gw in ('ekqr', 'upigateway'))
+
+        if use_ekqr:
+            order = Order.objects.create(
+                user=request.user if request.user.is_authenticated else None,
+                full_name=full_name,
+                phone_number=phone,
+                phone_number_2=phone_2_clean,
+                shipping_address=address,
+                landmark=landmark or None,
+                pincode=pincode,
+                city=district,
+                district=district,
+                state=state or ('Kerala' if delivery_region == 'kerala' else ''),
+                delivery_region=delivery_region,
+                shipping_fee=shipping_fee,
+                total_price=grand_total,
+                payment_gateway='ekqr',
+                payment_status='Pending'
+            )
+
+            for item_key, (product, qty, size) in valid_items.items():
+                OrderItem.objects.create(
+                    order=order,
+                    product=product,
+                    price=product.current_price,
+                    quantity=qty,
+                    size=size
+                )
+
+            pr = create_ekqr_payment_request(order, request)
+            if pr and pr.get('payment_url'):
+                return JsonResponse({
+                    'status': 'success',
+                    'gateway': 'ekqr',
+                    'payment_url': pr.get('payment_url'),
+                    'order_id': order.id,
+                    'db_order_id': order.id,
+                    'amount': float(grand_total),
+                    'subtotal': subtotal,
+                    'shipping_fee': shipping_fee,
+                    'total': grand_total,
+                    'currency': 'INR'
+                })
+            else:
+                return JsonResponse({
+                    'status': 'error',
+                    'message': 'Failed to initiate UPI payment gateway. Please try again or contact support.'
+                }, status=400)
+
         im_key = getattr(settings, 'INSTAMOJO_API_KEY', '').strip()
         use_instamojo = (active_gw == 'instamojo')
 
@@ -1972,6 +2022,52 @@ def verify_instamojo_mac(post_dict, salt):
         logging.getLogger(__name__).warning(f"Error calculating Instamojo MAC: {e}")
         return False
 
+def create_ekqr_payment_request(order, request):
+    """
+    Creates an EkQR (ekqr.in / upigateway) dynamic UPI payment order.
+    Returns API response data containing payment_url and upi_intent.
+    """
+    api_key = getattr(settings, 'EKQR_API_KEY', '').strip()
+    endpoint = getattr(settings, 'EKQR_ENDPOINT', 'https://api.ekqr.in/api/create_order').strip()
+
+    if not api_key:
+        return None
+
+    import requests
+    import re
+    import logging
+    logger = logging.getLogger(__name__)
+
+    redirect_url = request.build_absolute_uri(reverse('order_confirmation', kwargs={'order_id': order.id}))
+    buyer_name = (order.full_name or 'Valued Customer')[:50]
+    buyer_email = (order.user.email if order.user and order.user.email else '') or 'support@ashasstore.in'
+    buyer_phone = re.sub(r'\D', '', str(order.phone_number))[-10:] or '8281451481'
+
+    payload = {
+        'key': api_key,
+        'client_txn_id': f"order_{order.id}",
+        'amount': f"{order.total_price:.2f}",
+        'p_info': f"Order #{order.id} - ASHAS STORE",
+        'customer_name': buyer_name,
+        'customer_email': buyer_email,
+        'customer_mobile': buyer_phone,
+        'redirect_url': redirect_url
+    }
+
+    try:
+        resp = requests.post(endpoint, json=payload, headers={'Content-Type': 'application/json'}, timeout=15)
+        res_json = resp.json()
+        if res_json.get('status'):
+            data = res_json.get('data', {})
+            order.payment_gateway = 'ekqr'
+            order.save(update_fields=['payment_gateway'])
+            return data
+        else:
+            logger.warning(f"EkQR API returned error: {res_json}")
+    except Exception as e:
+        logger.error(f"EkQR API request failed: {e}")
+    return None
+
 def create_instamojo_payment_request(order, request):
     """
     Creates an Instamojo Payment Request using API v1.1.
@@ -2188,14 +2284,16 @@ def upigateway_webhook(request):
                     if status in ('success', 'credit', 'completed', 'paid'):
                         if order.payment_status != 'Completed':
                             order.payment_status = 'Completed'
-                            order.payment_gateway = 'upi'
+                            order.payment_gateway = 'ekqr'
                             if upi_txn_id:
                                 order.upi_utr = str(upi_txn_id)[:50]
                             if not order.shipping_status:
                                 order.shipping_status = 'Processing'
                             order.save(update_fields=['payment_status', 'payment_gateway', 'upi_utr', 'shipping_status'])
                             deduct_order_inventory(order)
-                            logger.info(f"UPIGateway webhook: Order #{order.id} confirmed with UTR {upi_txn_id}")
+                            if order.user:
+                                CartItem.objects.filter(user=order.user).delete()
+                            logger.info(f"EkQR UPIGateway webhook: Order #{order.id} confirmed with UTR {upi_txn_id}")
                         return JsonResponse({'status': True, 'message': f'Order #{order.id} marked Completed'})
                     else:
                         logger.warning(f"UPIGateway webhook: Order #{order.id} status was {status}")

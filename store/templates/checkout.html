@@ -641,8 +641,8 @@
                             <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill fw-normal" style="font-size: 0.68rem;"><i class="bi bi-shield-check text-success"></i> 100% Instant &bull; Bank Secured</span>
                         </div>
 
-                        {% if active_gateway == 'razorpay' %}
-                        <!-- Razorpay Automated Payment Option -->
+                        {% if active_gateway == 'ekqr' or active_gateway == 'upigateway' or active_gateway == 'razorpay' %}
+                        <!-- Automated Payment Option -->
                         <div class="p-3 rounded-3 mb-3 border bg-white shadow-sm" id="card_upi">
                             <input type="hidden" name="payment_method" value="upi">
                             <div class="d-flex align-items-center justify-content-between mb-2">
@@ -650,16 +650,16 @@
                                     <i class="bi bi-lightning-charge-fill text-warning me-1"></i> Instant Automated Payment
                                 </span>
                                 <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-2 py-0.5" style="font-size: 0.65rem;">
-                                    <i class="bi bi-shield-check"></i> Razorpay Secured
+                                    <i class="bi bi-shield-check"></i> 100% Instant &bull; Bank Secured
                                 </span>
                             </div>
 
                             <div class="p-3 rounded-3 border bg-light d-flex align-items-center justify-content-between mb-3">
                                 <div>
-                                    <div class="fw-bold text-dark" style="font-size: 0.92rem;">Pay via UPI, Cards or NetBanking</div>
-                                    <small class="text-muted" style="font-size: 0.74rem;">Google Pay, PhonePe, Paytm, Any Bank UPI, Cards, NetBanking</small>
+                                    <div class="fw-bold text-dark" style="font-size: 0.92rem;">Instant UPI (Google Pay, PhonePe, Paytm, BHIM)</div>
+                                    <small class="text-muted" style="font-size: 0.74rem;">Dynamic QR Code &bull; Direct UPI App Switch with Instant Bank Confirmation</small>
                                 </div>
-                                <i class="bi bi-shield-lock-fill text-success fs-3"></i>
+                                <i class="bi bi-qr-code-scan text-success fs-3"></i>
                             </div>
 
                             <!-- Trust Badges -->
@@ -667,12 +667,12 @@
                                 <span class="d-inline-flex align-items-center gap-1"><i class="bi bi-check2-circle text-success"></i> Google Pay</span>
                                 <span class="d-inline-flex align-items-center gap-1"><i class="bi bi-check2-circle text-success"></i> PhonePe</span>
                                 <span class="d-inline-flex align-items-center gap-1"><i class="bi bi-check2-circle text-success"></i> Paytm</span>
-                                <span class="d-inline-flex align-items-center gap-1"><i class="bi bi-check2-circle text-success"></i> QR Code &bull; Any Bank</span>
+                                <span class="d-inline-flex align-items-center gap-1"><i class="bi bi-check2-circle text-success"></i> Any Bank UPI</span>
                             </div>
 
                             <button type="button" id="payButton" class="btn-pay-now w-100 py-3 rounded-pill fw-bold text-uppercase shadow-sm" style="background: #171614; font-size: 0.95rem; border: 1px solid rgba(255,255,255,0.15); color: #fff;">
                                 <i class="bi bi-shield-lock-fill me-1"></i>
-                                <span id="payButtonText">PAY ₹{{ total|floatformat:2 }} WITH RAZORPAY</span>
+                                <span id="payButtonText">PAY ₹{{ total|floatformat:2 }} WITH UPI</span>
                             </button>
                         </div>
                         {% else %}
@@ -1021,6 +1021,8 @@ document.addEventListener('DOMContentLoaded', function() {
         if (pBtnText) {
             {% if active_gateway == 'razorpay' %}
             pBtnText.textContent = 'PAY ' + totalFormatted + ' WITH RAZORPAY';
+            {% elif active_gateway == 'ekqr' or active_gateway == 'upigateway' %}
+            pBtnText.textContent = 'PAY ' + totalFormatted + ' WITH UPI';
             {% else %}
             pBtnText.textContent = 'SUBMIT ORDER & PAYMENT PROOF (' + totalFormatted + ')';
             {% endif %}
@@ -1259,6 +1261,8 @@ document.addEventListener('DOMContentLoaded', function() {
             btn.className = 'btn-pay-now mt-3';
             {% if active_gateway == 'razorpay' %}
             btn.innerHTML = '<i class="bi bi-shield-lock-fill"></i> <span id="payButtonText">PAY ₹' + getCurrentTotal().toFixed(2) + ' WITH RAZORPAY</span>';
+            {% elif active_gateway == 'ekqr' or active_gateway == 'upigateway' %}
+            btn.innerHTML = '<i class="bi bi-shield-lock-fill"></i> <span id="payButtonText">PAY ₹' + getCurrentTotal().toFixed(2) + ' WITH UPI</span>';
             {% else %}
             btn.innerHTML = '<i class="bi bi-shield-lock-fill"></i> <span id="payButtonText">SUBMIT ORDER &amp; PAYMENT PROOF</span>';
             {% endif %}
@@ -1343,6 +1347,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         }
 
+        {% if active_gateway == 'razorpay' %}
         // Verify Razorpay SDK is loaded
         if (typeof Razorpay === 'undefined') {
             if (btn) {
@@ -1356,6 +1361,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 return;
             }
         }
+        {% endif %}
 
         // Loading state
         if (btn) {
@@ -1413,11 +1419,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 return;
             }
 
-            // Instamojo Redirect Flow
-            if (data.status === 'success' && data.gateway === 'instamojo' && data.payment_url) {
+            // EkQR / UPI Gateway / Instamojo Redirect Flow
+            if (data.status === 'success' && data.payment_url) {
                 if (btn) {
                     btn.className = 'btn btn-dark py-2.5 w-100 rounded-pill fw-bold text-uppercase';
-                    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span> Opening Secure Payment...';
+                    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span> Opening Secure UPI Gateway...';
                 }
                 window.location.href = data.payment_url;
                 return;

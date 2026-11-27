@@ -21,7 +21,11 @@ services:
       - key: CLOUDINARY_API_SECRET
         value: "MfP1G3e-dncWMBeKwoSoIx7IGfk"
       - key: ACTIVE_PAYMENT_GATEWAY
-        value: "upi"
+        value: "ekqr"
+      - key: EKQR_API_KEY
+        value: "47a78188-7070-407d-9b95-70f1de3aad7d"
+      - key: EKQR_ENDPOINT
+        value: "https://api.ekqr.in/api/create_order"
       - key: UPI_VPA
         value: "vishnuvinod3737-2@okaxis"
       - key: UPI_PAYEE_NAME
