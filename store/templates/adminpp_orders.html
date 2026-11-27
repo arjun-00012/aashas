@@ -1033,8 +1033,8 @@
                         <a href="{% url 'adminpp_order_detail' order.id %}" class="btn btn-dark btn-sm rounded-pill px-3 py-1.5 flex-grow-1 text-center d-inline-flex align-items-center justify-content-center gap-1 shadow-sm fw-semibold">
                             <i class="bi bi-eye"></i> <span>View Order</span>
                         </a>
-                        <a href="{% url 'adminpp_reconcile_order' order.id %}" class="btn btn-outline-primary btn-sm rounded-pill px-3 py-1.5 flex-grow-1 text-center d-inline-flex align-items-center justify-content-center gap-1 shadow-sm fw-semibold" title="Check Razorpay if customer already paid">
-                            <i class="bi bi-arrow-repeat"></i> Check Razorpay
+                        <a href="{% url 'adminpp_reconcile_order' order.id %}" class="btn btn-outline-primary btn-sm rounded-pill px-3 py-1.5 flex-grow-1 text-center d-inline-flex align-items-center justify-content-center gap-1 shadow-sm fw-semibold" title="Check payment gateway if customer already paid">
+                            <i class="bi bi-arrow-repeat"></i> {% if order.payment_gateway == 'ekqr' or order.payment_gateway == 'upigateway' %}Verify Bank / EkQR{% elif order.payment_gateway == 'instamojo' %}Check Instamojo{% else %}Check Razorpay{% endif %}
                         </a>
                         <a href="{{ order.whatsapp_recovery_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-sm rounded-pill px-3 py-1.5 flex-grow-1 card-whatsapp-link text-center d-inline-flex align-items-center justify-content-center gap-1 shadow-sm fw-bold">
                             <i class="bi bi-whatsapp"></i> WhatsApp Follow Up
@@ -1329,9 +1329,9 @@
                                         <i class="bi bi-slash-circle"></i> <span>Dispatch Locked</span>
                                     </button>
 
-                                    <!-- Check Razorpay Gateway -->
-                                    <a href="{% url 'adminpp_reconcile_order' order.id %}" class="btn btn-outline-primary btn-sm rounded-pill px-2.5 py-1 d-inline-flex align-items-center gap-1 shadow-sm fw-semibold" title="Check Razorpay API to see if payment was captured">
-                                        <i class="bi bi-arrow-repeat"></i> <span>Check Razorpay</span>
+                                    <!-- Check Payment Gateway -->
+                                    <a href="{% url 'adminpp_reconcile_order' order.id %}" class="btn btn-outline-primary btn-sm rounded-pill px-2.5 py-1 d-inline-flex align-items-center gap-1 shadow-sm fw-semibold" title="Check payment gateway API to see if payment was captured">
+                                        <i class="bi bi-arrow-repeat"></i> <span>{% if order.payment_gateway == 'ekqr' or order.payment_gateway == 'upigateway' %}Verify EkQR{% elif order.payment_gateway == 'instamojo' %}Check Instamojo{% else %}Check Razorpay{% endif %}</span>
                                     </a>
 
                                     <!-- WhatsApp Recovery Follow Up -->

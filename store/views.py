@@ -1513,6 +1513,7 @@ def checkout_view(request):
                     'status': 'success',
                     'gateway': 'ekqr',
                     'payment_url': pr.get('payment_url'),
+                    'upi_intent': pr.get('upi_intent', {}),
                     'order_id': order.id,
                     'db_order_id': order.id,
                     'amount': float(grand_total),
@@ -1522,10 +1523,24 @@ def checkout_view(request):
                     'currency': 'INR'
                 })
             else:
+                # Fallback to direct UPI flow so checkout NEVER fails for customer
+                order.payment_gateway = 'upi'
+                order.upi_vpa = getattr(settings, 'UPI_VPA', 'vishnuvinod3737-2@okaxis')
+                order.save(update_fields=['payment_gateway', 'upi_vpa'])
+                redirect_url = reverse('order_confirmation', kwargs={'order_id': order.id})
                 return JsonResponse({
-                    'status': 'error',
-                    'message': 'Failed to initiate UPI payment gateway. Please try again or contact support.'
-                }, status=400)
+                    'status': 'success',
+                    'gateway': 'upi',
+                    'payment_url': redirect_url,
+                    'redirect_url': redirect_url,
+                    'order_id': order.id,
+                    'db_order_id': order.id,
+                    'amount': float(grand_total),
+                    'subtotal': subtotal,
+                    'shipping_fee': shipping_fee,
+                    'total': grand_total,
+                    'currency': 'INR'
+                })
 
         im_key = getattr(settings, 'INSTAMOJO_API_KEY', '').strip()
         use_instamojo = (active_gw == 'instamojo')
@@ -2068,6 +2083,37 @@ def create_ekqr_payment_request(order, request):
         logger.error(f"EkQR API request failed: {e}")
     return None
 
+def check_ekqr_order_status(order):
+    """
+    Checks the real-time payment status of an order via EkQR check_order_status API.
+    Returns (status_bool, upi_txn_id, raw_data).
+    """
+    api_key = getattr(settings, 'EKQR_API_KEY', '').strip()
+    if not api_key:
+        return False, None, {}
+
+    import requests
+    import datetime
+    txn_date = order.created_at.strftime('%d-%m-%Y') if order.created_at else datetime.datetime.now().strftime('%d-%m-%Y')
+    payload = {
+        'key': api_key,
+        'client_txn_id': f"order_{order.id}",
+        'txn_date': txn_date
+    }
+    try:
+        resp = requests.post('https://api.ekqr.in/api/check_order_status', json=payload, headers={'Content-Type': 'application/json'}, timeout=12)
+        res_json = resp.json()
+        if res_json.get('status'):
+            data = res_json.get('data', {})
+            st = str(data.get('status') or '').lower()
+            if st in ('success', 'credit', 'completed', 'paid'):
+                return True, data.get('upi_txn_id'), data
+            return False, data.get('upi_txn_id'), data
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).warning(f"check_ekqr_order_status error for Order #{order.id}: {e}")
+    return False, None, {}
+
 def create_instamojo_payment_request(order, request):
     """
     Creates an Instamojo Payment Request using API v1.1.
@@ -2401,6 +2447,13 @@ def checkout_order_status(request, order_id):
         if order.payment_status in ('Pending', 'Failed'):
             captured_payment_id = None
 
+            # Check 0: EkQR / UPI Gateway Payment Status
+            if order.payment_gateway in ('ekqr', 'upigateway'):
+                ekqr_ok, ekqr_utr, _ = check_ekqr_order_status(order)
+                if ekqr_ok:
+                    captured_payment_id = ekqr_utr or f"EKQR_{order.id}"
+                    order.upi_utr = captured_payment_id
+
             # Check 1: Instamojo Gateway Payment Request Status
             if order.payment_gateway == 'instamojo' and order.instamojo_payment_request_id:
                 api_key = getattr(settings, 'INSTAMOJO_API_KEY', '').strip()
@@ -2494,6 +2547,24 @@ def checkout_order_status(request, order_id):
 
 def order_confirmation_view(request, order_id):
     order = get_object_or_404(Order.objects.prefetch_related('items__product'), id=order_id)
+
+    # Real-time EkQR / UPI Gateway verification on confirmation page load
+    if order.payment_gateway in ('ekqr', 'upigateway') and order.payment_status != 'Completed':
+        ekqr_ok, ekqr_utr, _ = check_ekqr_order_status(order)
+        if ekqr_ok:
+            order.payment_status = 'Completed'
+            if ekqr_utr:
+                order.upi_utr = str(ekqr_utr)[:50]
+            if not order.shipping_status:
+                order.shipping_status = 'Processing'
+            order.save(update_fields=['payment_status', 'upi_utr', 'shipping_status'])
+            deduct_order_inventory(order)
+            if order.user:
+                CartItem.objects.filter(user=order.user).delete()
+            if request.user.is_authenticated:
+                CartItem.objects.filter(user=request.user).delete()
+            request.session['cart'] = {}
+            request.session.modified = True
 
     if request.method == 'POST':
         screenshot_file = request.FILES.get('payment_screenshot') or request.FILES.get('screenshot')
@@ -2996,6 +3067,33 @@ def adminpp_verify_upi_payment(request, order_id):
 @staff_required
 def adminpp_reconcile_order(request, order_id):
     order = get_object_or_404(Order, id=order_id)
+
+    # EkQR / UPI Gateway Reconcile
+    if order.payment_gateway in ('ekqr', 'upigateway'):
+        success, upi_utr, data = check_ekqr_order_status(order)
+        if success:
+            if order.payment_status != 'Completed':
+                order.payment_status = 'Completed'
+                if upi_utr:
+                    order.upi_utr = str(upi_utr)[:50]
+                if not order.shipping_status:
+                    order.shipping_status = 'Processing'
+                order.save(update_fields=['payment_status', 'upi_utr', 'shipping_status'])
+                deduct_order_inventory(order)
+                if order.user:
+                    CartItem.objects.filter(user=order.user).delete()
+            msg = f"✓ Verified via EkQR! Payment confirmed for Order #{order.id} (UTR: {upi_utr or 'Received'}). Order is confirmed as PAID."
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.GET.get('format') == 'json':
+                return JsonResponse({'status': 'success', 'order_id': order.id, 'payment_id': upi_utr, 'message': msg})
+            messages.success(request, msg)
+        else:
+            current_status = data.get('status') if data else 'Not Completed'
+            msg = f"EkQR Bank Check: Payment for Order #{order.id} is currently {current_status}. Funds have not yet reached the bank account."
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.GET.get('format') == 'json':
+                return JsonResponse({'status': 'not_found', 'order_id': order.id, 'message': msg}, status=404)
+            messages.warning(request, msg)
+        return redirect(safe_referer(request, 'adminpp_orders'))
+
     client = get_razorpay_client()
     found_payment = None
     try:
