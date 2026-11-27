@@ -27,7 +27,7 @@ services:
       - key: EKQR_ENDPOINT
         value: "https://api.ekqr.in/api/create_order"
       - key: UPI_VPA
-        value: "vishnuvinod3737-2@okaxis"
+        value: "Q625585005@ybl"
       - key: UPI_PAYEE_NAME
         value: "ASHAS STORE"
       - key: STORE_WHATSAPP_NUMBER

@@ -271,7 +271,7 @@ INSTAMOJO_ENDPOINT = 'https://test.instamojo.com/api/1.1/' if INSTAMOJO_MODE == 
 EKQR_API_KEY = (os.environ.get('EKQR_API_KEY') or '47a78188-7070-407d-9b95-70f1de3aad7d').strip()
 EKQR_ENDPOINT = (os.environ.get('EKQR_ENDPOINT') or 'https://api.ekqr.in/api/create_order').strip()
 # Direct UPI Settings (0% MDR, Direct Google Pay / PhonePe / Paytm / BHIM)
-UPI_VPA = (os.environ.get('UPI_VPA') or 'vishnuvinod3737-2@okaxis').strip()
+UPI_VPA = (os.environ.get('UPI_VPA') or 'Q625585005@ybl').strip()
 UPI_PAYEE_NAME = (os.environ.get('UPI_PAYEE_NAME') or 'ASHAS STORE').strip()
 STORE_WHATSAPP_NUMBER = (os.environ.get('STORE_WHATSAPP_NUMBER') or '918281451481').strip()
 ACTIVE_PAYMENT_GATEWAY = (os.environ.get('ACTIVE_PAYMENT_GATEWAY') or 'ekqr').strip().lower()
