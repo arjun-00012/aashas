@@ -20,3 +20,6 @@ python manage.py seed_catalog
 
 # Ensure superuser (admin / admin@123) exists with verified password
 python manage.py shell -c "from django.contrib.auth.models import User; u, _ = User.objects.get_or_create(username='admin', defaults={'email': 'admin@aashas.com', 'is_staff': True, 'is_superuser': True}); u.is_staff = True; u.is_superuser = True; u.set_password('admin@123'); u.save()"
+
+# Remove any test category from store catalog
+python manage.py shell -c "from store.models import Category; Category.objects.filter(slug='test-category').delete(); Category.objects.filter(name__iexact='Test Category').delete()"
