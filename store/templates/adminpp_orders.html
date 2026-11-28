@@ -270,11 +270,17 @@
 
         .orders-filter-tabs {
             display: flex;
-            flex-wrap: wrap;
-            gap: 0.6rem;
+            flex-wrap: nowrap;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+            gap: 0.5rem;
             margin-bottom: 1.25rem;
             border-bottom: 1px solid var(--border-subtle);
-            padding-bottom: 0.85rem;
+            padding-bottom: 0.75rem;
+        }
+        .orders-filter-tabs::-webkit-scrollbar {
+            display: none;
         }
         .order-filter-pill {
             display: inline-flex;
@@ -289,6 +295,8 @@
             border: 1px solid var(--border-subtle);
             background: #FFFFFF;
             color: #4A4640;
+            white-space: nowrap;
+            flex-shrink: 0;
         }
         .order-filter-pill:hover {
             background: #F4F0EB;
@@ -390,23 +398,17 @@
     </div>
     {% endif %}
 
-    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-start align-items-sm-center gap-3 mb-4 pb-3 border-bottom" style="border-color: var(--border-subtle) !important;">
+    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-start align-items-sm-center gap-2 mb-3 pb-2 border-bottom" style="border-color: var(--border-subtle) !important;">
         <div>
-            <h1 class="h4 m-0 fw-bold text-dark text-uppercase" style="letter-spacing: 0.06em;">ORDERS & CONSIGNMENT TRACKING</h1>
-            <span class="text-secondary small">Manage India Post / Speed Post consignment tracking IDs, notify customers on WhatsApp, and export orders</span>
+            <h1 class="h4 m-0 fw-bold text-dark text-uppercase" style="letter-spacing: 0.05em;">ORDERS &amp; SHIPMENTS</h1>
+            <span class="text-secondary small">India Post consignment tracking &amp; order fulfillment</span>
         </div>
-        <div class="d-flex align-items-center gap-2 w-100 w-sm-auto flex-wrap">
-            <a href="{% url 'home' %}" class="btn btn-outline-secondary btn-sm px-3 py-2 rounded-pill d-inline-flex align-items-center justify-content-center fw-semibold text-nowrap">
-                <i class="bi bi-house-door me-1"></i> Home Store
-            </a>
+        <div class="d-flex align-items-center gap-2 mt-2 mt-sm-0 w-100 w-sm-auto flex-wrap">
             <a href="https://www.indiapost.gov.in/_layouts/15/dpt.cept.tracking/trackconsignment.aspx" target="_blank" rel="noopener noreferrer" class="btn btn-outline-dark btn-sm px-3 py-2 rounded-pill d-inline-flex align-items-center justify-content-center fw-semibold text-nowrap">
-                <i class="bi bi-geo-alt me-1 text-danger"></i> India Post Portal <i class="bi bi-box-arrow-up-right small ms-1"></i>
+                <i class="bi bi-geo-alt me-1 text-danger"></i> Post Office Portal <i class="bi bi-box-arrow-up-right small ms-1"></i>
             </a>
-            <a href="?payment={{ payment_filter }}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if start_date %}&start_date={{ start_date }}{% endif %}{% if end_date %}&end_date={{ end_date }}{% endif %}&sync=true" class="btn btn-outline-dark btn-sm px-3 py-2 rounded-pill d-inline-flex align-items-center justify-content-center fw-semibold text-nowrap" title="Sync and reconcile captured payments directly from Razorpay API">
-                <i class="bi bi-arrow-repeat me-1 text-primary"></i> Sync Razorpay Payments
-            </a>
-            <a href="?payment={{ payment_filter }}&category={{ selected_category }}&start_date={{ start_date }}&end_date={{ end_date }}&export=true" class="btn btn-success btn-sm px-3 py-2 rounded-pill d-inline-flex align-items-center justify-content-center shadow-sm fw-semibold text-nowrap w-100 w-sm-auto" style="background-color: #15803d; border-color: #15803d;">
-                <i class="bi bi-file-earmark-excel me-2"></i> Export Excel (.xlsx)
+            <a href="?payment={{ payment_filter }}&category={{ selected_category }}&start_date={{ start_date }}&end_date={{ end_date }}&export=true" class="btn btn-success btn-sm px-3 py-2 rounded-pill d-inline-flex align-items-center justify-content-center shadow-sm fw-semibold text-nowrap flex-grow-1 flex-sm-grow-0" style="background-color: #15803d; border-color: #15803d;">
+                <i class="bi bi-file-earmark-excel me-1.5"></i> Export Excel
             </a>
         </div>
     </div>
@@ -444,262 +446,39 @@
         </div>
     </form>
 
-    <!-- Unified Payment Gateways & Webhooks Hub -->
-    <div class="card-admin p-3 p-md-4 mb-4" style="background: linear-gradient(135deg, #FAF8F5 0%, #FFFFFF 100%); border-left: 4px solid #4f46e5;">
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom" style="border-color: var(--border-subtle) !important;">
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-                <span class="badge rounded-pill px-2.5 py-1 text-uppercase text-white" style="background: #4f46e5; font-size: 0.72rem; letter-spacing: 0.05em;">
-                    <i class="bi bi-link-45deg me-1"></i> Payment Gateways &amp; Webhooks Hub
-                </span>
-                <span class="fw-bold text-dark" style="font-size: 0.95rem;">Manage Payment Gateway Webhooks &amp; Settlement APIs</span>
-            </div>
-            <!-- Gateway Switch Tabs -->
-            <ul class="nav nav-pills gap-1 p-1 bg-light rounded-pill border" id="gatewayPillsTab" role="tablist" style="font-size: 0.78rem;">
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link active rounded-pill px-3 py-1 fw-semibold text-dark" id="pills-instamojo-tab" data-bs-toggle="pill" data-bs-target="#pills-instamojo" type="button" role="tab" aria-controls="pills-instamojo" aria-selected="true">
-                        <i class="bi bi-wallet2 text-primary me-1"></i> Instamojo
-                        {% if instamojo_api_key_configured %}
-                        <span class="badge bg-success rounded-pill ms-1" style="font-size: 0.65rem;">Active</span>
-                        {% else %}
-                        <span class="badge bg-warning text-dark rounded-pill ms-1" style="font-size: 0.65rem;">Setup</span>
-                        {% endif %}
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-pill px-3 py-1 fw-semibold text-dark" id="pills-razorpay-tab" data-bs-toggle="pill" data-bs-target="#pills-razorpay" type="button" role="tab" aria-controls="pills-razorpay" aria-selected="false">
-                        <i class="bi bi-patch-check-fill text-success me-1"></i> Razorpay
-                        <span class="badge bg-success rounded-pill ms-1" style="font-size: 0.65rem;">Live</span>
-                    </button>
-                </li>
-            </ul>
+    <!-- Active UPI Gateway Summary -->
+    <div class="card-admin p-3 mb-3 d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-2" style="background: #FAFDF9; border-left: 4px solid #16a34a;">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="badge bg-success rounded-pill px-2.5 py-1 text-uppercase fw-bold" style="font-size: 0.72rem;">
+                <i class="bi bi-shield-check me-1"></i> Live UPI Gateway
+            </span>
+            <span class="fw-bold text-dark small">EkQR • PhonePe Business: <code class="text-success fw-bold">Q625585005@ybl</code></span>
+            <span class="badge bg-light text-secondary border rounded-pill px-2 py-0.5 small d-none d-sm-inline-flex">0% Fee</span>
         </div>
-
-        <div class="tab-content" id="gatewayPillsTabContent">
-            <!-- TAB 1: INSTAMOJO GATEWAY & WEBHOOKS -->
-            <div class="tab-pane fade show active" id="pills-instamojo" role="tabpanel" aria-labelledby="pills-instamojo-tab">
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                    <div class="d-flex align-items-center gap-2">
-                        {% if instamojo_api_key_configured and instamojo_auth_token_configured %}
-                        <span class="badge bg-success rounded-pill px-2.5 py-1 text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.05em;">
-                            <i class="bi bi-patch-check-fill me-1"></i> Instamojo API Connected
-                        </span>
-                        {% else %}
-                        <span class="badge bg-warning text-dark rounded-pill px-2.5 py-1 text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.05em;">
-                            <i class="bi bi-clock-history me-1"></i> Ready for Webhook &amp; API Setup
-                        </span>
-                        {% endif %}
-                        <span class="text-secondary small">Instamojo Webhook Listener &amp; HMAC Signature Verification</span>
-                    </div>
-                    <div class="d-flex align-items-center gap-2">
-                        <a href="https://www.instamojo.com/integrations/" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-dark rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold" style="font-size: 0.78rem;">
-                            <i class="bi bi-box-arrow-up-right"></i> Open Instamojo API &amp; Plugins
-                        </a>
-                        <a href="https://www.instamojo.com/payouts/" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-dark rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold" style="font-size: 0.78rem;">
-                            <i class="bi bi-bank"></i> Instamojo Payouts
-                        </a>
-                    </div>
-                </div>
-
-                <!-- Webhook URL Box -->
-                <div class="p-3 rounded-3 mb-3" style="background: rgba(79, 70, 229, 0.04); border: 1px dashed rgba(79, 70, 229, 0.35);">
-                    <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-2 mb-2">
-                        <div>
-                            <span class="fw-bold text-dark d-block" style="font-size: 0.88rem;">
-                                <i class="bi bi-broadcast text-primary me-1"></i> Your Website's Instamojo Webhook URL:
-                            </span>
-                            <span class="text-muted small">Copy this URL and paste it into your Instamojo Dashboard (under API &amp; Plugins &gt; Webhook URL).</span>
-                        </div>
-                        <div class="d-flex align-items-center gap-2 w-100 w-md-auto">
-                            <button type="button" class="btn btn-sm btn-dark rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold text-nowrap" onclick="copyWebhookEndpoint('{{ instamojo_webhook_url }}', this)" style="font-size: 0.78rem;">
-                                <i class="bi bi-clipboard"></i> <span>Copy Webhook URL</span>
-                            </button>
-                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold text-nowrap" onclick="testWebhookCall('instamojo', this)" style="font-size: 0.78rem;">
-                                <i class="bi bi-arrow-repeat"></i> <span>Test Endpoint</span>
-                            </button>
-                        </div>
-                    </div>
-                    <div class="input-group input-group-sm">
-                        <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-link-45deg"></i></span>
-                        <input type="text" class="form-control font-monospace bg-white border-start-0 text-dark fw-semibold" value="{{ instamojo_webhook_url }}" readonly id="instamojoWebhookInput">
-                    </div>
-                    <div id="instamojoTestStatus" class="mt-2 small" style="display: none;"></div>
-                </div>
-
-                <!-- Credential Status & Instruction Grid -->
-                <div class="row g-3">
-                    <div class="col-12 col-md-4">
-                        <div class="p-3 rounded-3 bg-white border h-100">
-                            <div class="text-muted small text-uppercase fw-bold mb-1" style="font-size: 0.7rem; letter-spacing: 0.05em;">API Configuration Status</div>
-                            <div class="d-flex flex-column gap-2 mt-2">
-                                <div class="d-flex justify-content-between align-items-center small">
-                                    <span>Private API Key:</span>
-                                    {% if instamojo_api_key_configured %}
-                                    <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-2 py-0.5"><i class="bi bi-check-circle-fill me-1"></i>Configured</span>
-                                    {% else %}
-                                    <span class="badge bg-secondary bg-opacity-10 text-muted border rounded-pill px-2 py-0.5"><i class="bi bi-dash-circle me-1"></i>Not in .env</span>
-                                    {% endif %}
-                                </div>
-                                <div class="d-flex justify-content-between align-items-center small">
-                                    <span>Auth Token:</span>
-                                    {% if instamojo_auth_token_configured %}
-                                    <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-2 py-0.5"><i class="bi bi-check-circle-fill me-1"></i>Configured</span>
-                                    {% else %}
-                                    <span class="badge bg-secondary bg-opacity-10 text-muted border rounded-pill px-2 py-0.5"><i class="bi bi-dash-circle me-1"></i>Not in .env</span>
-                                    {% endif %}
-                                </div>
-                                <div class="d-flex justify-content-between align-items-center small">
-                                    <span>Private Salt (MAC):</span>
-                                    {% if instamojo_salt_configured %}
-                                    <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-2 py-0.5"><i class="bi bi-shield-check me-1"></i>Secured</span>
-                                    {% else %}
-                                    <span class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 rounded-pill px-2 py-0.5"><i class="bi bi-shield-exclamation me-1"></i>Optional Salt</span>
-                                    {% endif %}
-                                </div>
-                                <div class="d-flex justify-content-between align-items-center small">
-                                    <span>Gateway Mode:</span>
-                                    <span class="badge bg-light text-dark border rounded-pill px-2 py-0.5 text-uppercase fw-bold">{{ instamojo_mode }}</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="col-12 col-md-8">
-                        <div class="p-3 rounded-3 bg-white border h-100">
-                            <div class="text-muted small text-uppercase fw-bold mb-2" style="font-size: 0.7rem; letter-spacing: 0.05em;">
-                                <i class="bi bi-info-circle-fill text-primary me-1"></i> How to Connect Instamojo (Step-by-Step)
-                            </div>
-                            <ol class="small text-secondary ps-3 mb-0" style="line-height: 1.6;">
-                                <li>In your Instamojo dashboard, click <strong>"API &amp; Plugins"</strong> on the left sidebar (Item 4 under Manage).</li>
-                                <li>Click <strong>"Generate Credentials"</strong> to generate your <code>Private API Key</code>, <code>Private Auth Token</code>, and <code>Private Salt</code>.</li>
-                                <li>Copy the <strong>Webhook URL</strong> above and paste it into Instamojo's Webhook field.</li>
-                                <li>Add the credentials to your server environment or <code>.env</code> file:
-                                    <code class="d-block bg-light p-1.5 rounded border mt-1 font-monospace text-dark" style="font-size: 0.74rem;">INSTAMOJO_API_KEY=...<br>INSTAMOJO_AUTH_TOKEN=...<br>INSTAMOJO_PRIVATE_SALT=...</code>
-                                </li>
-                            </ol>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- TAB 2: RAZORPAY GATEWAY & WEBHOOKS -->
-            <div class="tab-pane fade" id="pills-razorpay" role="tabpanel" aria-labelledby="pills-razorpay-tab">
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                    <div class="d-flex align-items-center gap-2">
-                        <span class="badge bg-success rounded-pill px-2.5 py-1 text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.05em;">
-                            <i class="bi bi-patch-check-fill me-1"></i> Live Gateway Active
-                        </span>
-                        <span class="fw-bold text-dark" style="font-size: 0.92rem;">Razorpay Settlement &amp; Bank Account Status</span>
-                    </div>
-                    <div class="d-flex align-items-center gap-2">
-                        <a href="https://dashboard.razorpay.com/app/settlements" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-dark rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold" style="font-size: 0.78rem;">
-                            <i class="bi bi-bank"></i> View Bank Settlements <i class="bi bi-box-arrow-up-right small"></i>
-                        </a>
-                        <a href="https://dashboard.razorpay.com/app/webhooks" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-dark rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold" style="font-size: 0.78rem;">
-                            <i class="bi bi-broadcast"></i> Razorpay Webhooks <i class="bi bi-box-arrow-up-right small"></i>
-                        </a>
-                    </div>
-                </div>
-
-                <!-- Razorpay Webhook URL Box -->
-                <div class="p-3 rounded-3 mb-3" style="background: rgba(16, 185, 129, 0.04); border: 1px dashed rgba(16, 185, 129, 0.35);">
-                    <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-2 mb-2">
-                        <div>
-                            <span class="fw-bold text-dark d-block" style="font-size: 0.88rem;">
-                                <i class="bi bi-broadcast text-success me-1"></i> Your Website's Razorpay Webhook URL:
-                            </span>
-                            <span class="text-muted small">Configured in Razorpay Dashboard &gt; Settings &gt; Webhooks for automatic capture and refund sync.</span>
-                        </div>
-                        <div class="d-flex align-items-center gap-2 w-100 w-md-auto">
-                            <button type="button" class="btn btn-sm btn-dark rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold text-nowrap" onclick="copyWebhookEndpoint('{{ razorpay_webhook_url }}', this)" style="font-size: 0.78rem;">
-                                <i class="bi bi-clipboard"></i> <span>Copy Webhook URL</span>
-                            </button>
-                            <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold text-nowrap" onclick="testWebhookCall('razorpay', this)" style="font-size: 0.78rem;">
-                                <i class="bi bi-arrow-repeat"></i> <span>Test Endpoint</span>
-                            </button>
-                        </div>
-                    </div>
-                    <div class="input-group input-group-sm">
-                        <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-link-45deg"></i></span>
-                        <input type="text" class="form-control font-monospace bg-white border-start-0 text-dark fw-semibold" value="{{ razorpay_webhook_url }}" readonly id="razorpayWebhookInput">
-                    </div>
-                    <div id="razorpayTestStatus" class="mt-2 small" style="display: none;"></div>
-                </div>
-
-                {% if rzp_live_payments %}
-                <div class="mt-3 pt-3 border-top" style="border-color: var(--border-subtle) !important;">
-                    <div class="d-flex justify-content-between align-items-center mb-2">
-                        <span class="text-secondary fw-bold text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.05em;">
-                            <i class="bi bi-lightning-charge-fill text-warning me-1"></i> Recent Live Captured Payments in Razorpay (Last 5)
-                        </span>
-                        <span class="badge bg-secondary bg-opacity-10 text-dark rounded-pill px-2 py-0.5" style="font-size: 0.7rem;">Live from Razorpay API</span>
-                    </div>
-                    <div class="table-responsive">
-                        <table class="table table-sm table-borderless align-middle mb-0" style="font-size: 0.78rem;">
-                            <thead>
-                                <tr class="text-muted border-bottom" style="border-color: var(--border-subtle) !important;">
-                                    <th>Payment ID</th>
-                                    <th>Amount</th>
-                                    <th>Method / VPA</th>
-                                    <th>Status in Gateway</th>
-                                    <th>Timestamp (IST)</th>
-                                    <th>Settlement Action</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {% for rzp_pay in rzp_live_payments %}
-                                <tr class="border-bottom" style="border-color: rgba(0,0,0,0.03) !important;">
-                                    <td><code>{{ rzp_pay.id }}</code></td>
-                                    <td class="fw-bold text-dark">₹{{ rzp_pay.amount|floatformat:2 }}</td>
-                                    <td><span class="badge bg-light text-dark border">{{ rzp_pay.method|upper }}</span> <span class="text-muted ms-1">{{ rzp_pay.vpa|default:'' }}</span></td>
-                                    <td>
-                                        {% if rzp_pay.status == 'captured' %}
-                                            <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-2 py-0.5"><i class="bi bi-check-circle-fill me-1"></i>Captured (Credited)</span>
-                                        {% else %}
-                                            <span class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 rounded-pill px-2 py-0.5">{{ rzp_pay.status }}</span>
-                                        {% endif %}
-                                    </td>
-                                    <td class="text-secondary">{{ rzp_pay.created_at|date:"M d, Y, h:i A"|default:"Recent" }}</td>
-                                    <td>
-                                        <a href="https://dashboard.razorpay.com/app/payments/{{ rzp_pay.id }}" target="_blank" rel="noopener noreferrer" class="text-decoration-none small text-primary fw-semibold">
-                                            Track in Razorpay <i class="bi bi-box-arrow-up-right" style="font-size: 0.68rem;"></i>
-                                        </a>
-                                    </td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-                {% endif %}
-            </div>
+        <div class="d-flex align-items-center gap-2 w-100 w-md-auto flex-wrap">
+            <button type="button" class="btn btn-sm btn-outline-dark rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold" onclick="copyWebhookEndpoint('{{ upigateway_webhook_url }}', this)" title="Copy automated UPI webhook URL for EkQR dashboard">
+                <i class="bi bi-clipboard"></i> <span>Copy Webhook URL</span>
+            </button>
+            <a href="https://ekqr.in" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-dark rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold">
+                <i class="bi bi-box-arrow-up-right"></i> <span>EkQR Portal</span>
+            </a>
         </div>
     </div>
 
     <div class="card-admin p-3 p-md-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-            <div>
-                <h2 class="h5 m-0 fw-bold text-dark">Transactions & Shipments</h2>
-                <small class="text-secondary">Orders processed via Razorpay • Update Post Office Tracking IDs manually below</small>
+            <div class="d-flex align-items-center gap-2">
+                <h2 class="h5 m-0 fw-bold text-dark">Order Records</h2>
+                <span class="badge bg-dark rounded-pill px-3 py-1.5 fw-semibold" style="background-color: #171614 !important;">{{ orders|length }} Orders</span>
             </div>
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-                {% if is_postgres %}
-                <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-3 py-2 fw-semibold" title="Orders are permanently stored in managed PostgreSQL cloud database. Deployments will never delete your data.">
-                    <i class="bi bi-database-fill-check me-1"></i> PostgreSQL (Permanent Cloud Storage)
-                </span>
-                {% else %}
-                <span class="badge bg-secondary bg-opacity-10 text-dark border border-secondary border-opacity-25 rounded-pill px-3 py-2 fw-semibold" title="Running on local database">
-                    <i class="bi bi-database me-1"></i> Database: {{ db_engine|upper }}
-                </span>
-                {% endif %}
-                <span class="badge bg-dark rounded-pill px-3 py-2 fw-semibold" style="background-color: #171614 !important;">{{ orders|length }} Orders</span>
-                {% if orders %}
-                <form method="POST" action="{% url 'adminpp_clear_all_orders' %}" class="d-inline" onsubmit="return confirm('⚠️ WARNING: Are you sure you want to permanently DELETE ALL {{ orders|length }} orders? This cannot be undone.');">
-                    {% csrf_token %}
-                    <button type="submit" class="btn btn-outline-danger btn-sm rounded-pill px-3 py-1.5 fw-semibold d-inline-flex align-items-center gap-1" title="Clear all orders from database">
-                        <i class="bi bi-trash3"></i> Clear All Orders
-                    </button>
-                </form>
-                {% endif %}
-            </div>
+            {% if orders %}
+            <form method="POST" action="{% url 'adminpp_clear_all_orders' %}" class="d-inline" onsubmit="return confirm('⚠️ WARNING: Are you sure you want to permanently DELETE ALL {{ orders|length }} orders? This cannot be undone.');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-outline-danger btn-sm rounded-pill px-3 py-1 fw-semibold d-inline-flex align-items-center gap-1" title="Clear all orders from database">
+                    <i class="bi bi-trash3"></i> Clear Orders
+                </button>
+            </form>
+            {% endif %}
         </div>
 
         <!-- Order Classification Filter Tabs (4 Sections) -->
@@ -750,66 +529,6 @@
                 <span class="pill-count" id="pill-count-all">{{ all_count }}</span>
             </a>
         </div>
-
-        {% if payment_filter == 'upi_pending' %}
-        <div class="alert alert-warning border border-warning rounded-3 py-2.5 px-3 mb-3 d-flex align-items-center justify-content-between flex-wrap gap-2.5 small bg-warning bg-opacity-10 text-dark">
-            <div class="d-flex align-items-center gap-2">
-                <i class="bi bi-qr-code-scan text-warning fs-5 flex-shrink-0"></i>
-                <div>
-                    <strong>Direct UPI Verification Queue:</strong> Showing <strong>{{ orders|length }}</strong> order(s) placed via Direct UPI (Google Pay / PhonePe). Review the attached screenshot and UTR number, then click <strong>Verify &amp; Mark Paid</strong> to confirm and move to Ready to Dispatch.
-                </div>
-            </div>
-        </div>
-        {% endif %}
-
-        {% if payment_filter == 'paid' %}
-        <div class="alert alert-success border border-success border-opacity-25 rounded-3 py-2.5 px-3 mb-3 d-flex align-items-center justify-content-between flex-wrap gap-2.5 small bg-success bg-opacity-10 text-dark">
-            <div class="d-flex align-items-center gap-2">
-                <i class="bi bi-patch-check-fill text-success fs-5 flex-shrink-0"></i>
-                <div>
-                    <strong>Safe Dispatch Queue:</strong> Showing <strong>{{ orders|length }}</strong> paid orders waiting to be packed and dispatched. Only orders <strong>not yet dispatched</strong> appear here. Once you click <em>Mark Dispatched</em>, the order automatically moves to the <strong>Dispatched Orders</strong> section.
-                </div>
-            </div>
-            <span class="badge bg-success text-white rounded-pill px-2.5 py-1">Ready to Pack</span>
-        </div>
-        {% elif payment_filter == 'dispatched' %}
-        <div class="alert alert-primary border border-primary border-opacity-25 rounded-3 py-2.5 px-3 mb-3 d-flex align-items-center justify-content-between flex-wrap gap-2.5 small bg-primary bg-opacity-10 text-dark">
-            <div class="d-flex align-items-center gap-2">
-                <i class="bi bi-truck text-primary fs-5 flex-shrink-0"></i>
-                <div>
-                    <strong>Dispatched Orders ({{ orders|length }}):</strong> These orders have already been dispatched via India Post or Courier. Consignment tracking numbers and post office dispatch records are stored here.
-                </div>
-            </div>
-            <span class="badge bg-primary text-white rounded-pill px-2.5 py-1">Dispatched</span>
-        </div>
-        {% elif payment_filter == 'incomplete' %}
-        <div class="alert alert-warning border border-warning border-opacity-50 rounded-3 py-2.5 px-3 mb-3 d-flex align-items-start gap-2.5 small bg-warning bg-opacity-10 text-dark">
-            <i class="bi bi-exclamation-triangle-fill text-warning fs-5 flex-shrink-0 mt-0.5"></i>
-            <div>
-                <strong>Incomplete / Unpaid Checkouts ({{ orders|length }}):</strong> These buyers entered their delivery address and contact information, but the payment was not captured (UPI bank decline, network timeout, or popup dismissed).
-                <div class="mt-1 fw-medium text-secondary">
-                    💡 <strong>Action Tip:</strong> Click <strong>WhatsApp Follow Up</strong> on any buyer below to send a friendly message offering direct UPI payment assistance and recover the sale!
-                </div>
-            </div>
-        </div>
-        {% elif payment_filter == 'all' %}
-        <div class="alert alert-secondary border border-secondary border-opacity-25 rounded-3 py-2.5 px-3 mb-3 d-flex align-items-center gap-2.5 small bg-light text-dark">
-            <i class="bi bi-collection text-secondary fs-5 flex-shrink-0"></i>
-            <div>
-                <strong>All Orders Archive:</strong> Showing all <strong>{{ orders|length }}</strong> order records across every payment and dispatch status. Click on any order to view its full details.
-            </div>
-        </div>
-        {% endif %}
-
-        {% if not is_postgres %}
-        <div class="alert alert-warning border border-warning rounded-3 p-3 mb-3 d-flex align-items-start gap-2.5 shadow-sm small">
-            <i class="bi bi-exclamation-triangle-fill text-warning fs-5 flex-shrink-0 mt-0.5"></i>
-            <div>
-                <strong class="text-dark">Permanent Cloud Storage Setup Required:</strong><br>
-                Your store is currently running on temporary container storage (<code>{{ db_engine }}</code>). On Render, web container disks reset during redeployments. To ensure orders, payments, and customer tracking are <strong>permanently preserved across all redeployments</strong>, connect a free Render PostgreSQL database and set the <code>DATABASE_URL</code> environment variable in your Render dashboard.
-            </div>
-        </div>
-        {% endif %}
 
         <div class="d-block d-md-none">
             {% for order in orders %}
@@ -1019,28 +738,24 @@
                 <div class="p-2.5 rounded-3 mb-2 border" style="background: #FFFDF9; border-color: rgba(217, 119, 6, 0.25) !important;">
                     <div class="d-flex justify-content-between align-items-center mb-1">
                         <span class="small fw-bold text-dark text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.05em;">
-                            <i class="bi bi-shield-lock text-warning me-1"></i> Dispatch Locked (Unpaid)
+                            <i class="bi bi-hourglass-split text-warning me-1"></i> Awaiting Payment
                         </span>
-                        <span class="badge bg-warning bg-opacity-25 text-dark border border-warning border-opacity-50 small">Do Not Ship</span>
+                        <span class="badge bg-warning bg-opacity-25 text-dark border border-warning border-opacity-50 small">Unpaid</span>
                     </div>
-                    <p class="text-secondary small mb-2" style="font-size: 0.75rem; line-height: 1.35;">
-                        Payment was not captured in Razorpay. Dispatch is locked to protect you against shipping unpaid parcels.
-                        {% if order.tracking_notes %}
-                        <br><span class="text-dark fw-medium"><i class="bi bi-info-circle me-1"></i>{{ order.tracking_notes }}</span>
-                        {% endif %}
+                    {% if order.tracking_notes %}
+                    <p class="text-secondary small mb-2" style="font-size: 0.75rem;">
+                        <span class="text-dark fw-medium"><i class="bi bi-info-circle me-1"></i>{{ order.tracking_notes }}</span>
                     </p>
+                    {% endif %}
                     <div class="d-flex flex-wrap gap-2 pt-1">
-                        <a href="{% url 'adminpp_order_detail' order.id %}" class="btn btn-dark btn-sm rounded-pill px-3 py-1.5 flex-grow-1 text-center d-inline-flex align-items-center justify-content-center gap-1 shadow-sm fw-semibold">
-                            <i class="bi bi-eye"></i> <span>View Order</span>
-                        </a>
-                        <a href="{% url 'adminpp_reconcile_order' order.id %}" class="btn btn-outline-primary btn-sm rounded-pill px-3 py-1.5 flex-grow-1 text-center d-inline-flex align-items-center justify-content-center gap-1 shadow-sm fw-semibold" title="Check payment gateway if customer already paid">
-                            <i class="bi bi-arrow-repeat"></i> {% if order.payment_gateway == 'ekqr' or order.payment_gateway == 'upigateway' %}Verify Bank / EkQR{% elif order.payment_gateway == 'instamojo' %}Check Instamojo{% else %}Check Razorpay{% endif %}
-                        </a>
                         <a href="{{ order.whatsapp_recovery_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-sm rounded-pill px-3 py-1.5 flex-grow-1 card-whatsapp-link text-center d-inline-flex align-items-center justify-content-center gap-1 shadow-sm fw-bold">
                             <i class="bi bi-whatsapp"></i> WhatsApp Follow Up
                         </a>
-                        <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-2.5 py-1 delete-order-btn" data-order-id="{{ order.id }}" data-order-customer="{{ order.full_name|default:'' }}" title="Delete Incomplete Checkout #{{ order.id }}">
-                            <i class="bi bi-trash3"></i> Delete
+                        <a href="{% url 'adminpp_order_detail' order.id %}" class="btn btn-dark btn-sm rounded-pill px-3 py-1.5 flex-grow-1 text-center d-inline-flex align-items-center justify-content-center gap-1 shadow-sm fw-semibold">
+                            <i class="bi bi-eye"></i> <span>View</span>
+                        </a>
+                        <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-2.5 py-1.5 delete-order-btn" data-order-id="{{ order.id }}" data-order-customer="{{ order.full_name|default:'' }}" title="Delete Incomplete Checkout #{{ order.id }}">
+                            <i class="bi bi-trash3"></i>
                         </button>
                     </div>
                 </div>
@@ -1263,13 +978,10 @@
                             {% else %}
                                 <div class="p-2 rounded-2 border bg-light" style="border-color: var(--border-subtle) !important;">
                                     <span class="badge bg-warning bg-opacity-25 text-dark border border-warning border-opacity-50 rounded-pill small mb-1">
-                                        <i class="bi bi-shield-lock me-1 text-warning"></i>Payment Incomplete
+                                        <i class="bi bi-hourglass-split me-1 text-warning"></i>Awaiting Payment
                                     </span>
-                                    <small class="text-muted d-block" style="font-size: 0.7rem; line-height: 1.3;">
-                                        Do not ship parcel. Payment was not completed in Razorpay.
-                                    </small>
                                     {% if order.tracking_notes %}
-                                    <small class="text-secondary d-block mt-1 fst-italic" style="font-size: 0.68rem;">
+                                    <small class="text-secondary d-block mt-1" style="font-size: 0.68rem;">
                                         <i class="bi bi-info-circle me-1"></i>{{ order.tracking_notes }}
                                     </small>
                                     {% endif %}
@@ -1325,7 +1037,7 @@
 
                                 {% else %}
                                     <!-- Payment Not Completed: Mark Dispatched is Disabled -->
-                                    <button type="button" class="btn btn-secondary btn-sm rounded-pill px-2.5 py-1 d-inline-flex align-items-center gap-1 opacity-50" disabled title="Cannot dispatch an unpaid order. Payment must be captured in Razorpay first.">
+                                    <button type="button" class="btn btn-secondary btn-sm rounded-pill px-2.5 py-1 d-inline-flex align-items-center gap-1 opacity-50" disabled title="Cannot dispatch an unpaid order.">
                                         <i class="bi bi-slash-circle"></i> <span>Dispatch Locked</span>
                                     </button>
 

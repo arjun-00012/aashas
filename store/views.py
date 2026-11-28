@@ -2905,6 +2905,7 @@ def adminpp_orders(request):
         'rzp_live_payments': rzp_live_payments,
         'rzp_key_id': settings.RAZORPAY_KEY_ID,
         'razorpay_webhook_url': request.build_absolute_uri(reverse('razorpay_webhook')),
+        'upigateway_webhook_url': request.build_absolute_uri(reverse('upigateway_webhook')),
         'razorpay_webhook_secret_configured': bool(getattr(settings, 'RAZORPAY_WEBHOOK_SECRET', '')),
         'instamojo_api_key_configured': bool(getattr(settings, 'INSTAMOJO_API_KEY', '')),
         'instamojo_auth_token_configured': bool(getattr(settings, 'INSTAMOJO_AUTH_TOKEN', '')),
