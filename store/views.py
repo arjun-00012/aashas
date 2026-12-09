@@ -11,6 +11,7 @@ from openpyxl.styles import Font, Alignment, PatternFill
 from django.conf import settings
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import JsonResponse, HttpResponse, Http404
+from django.db import transaction
 from django.views.decorators.csrf import csrf_exempt
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import User
@@ -111,6 +112,56 @@ def restock_order_inventory(order):
         else:
             p.stock += item.quantity
             p.save(update_fields=['stock'])
+
+
+def confirm_order_payment(order_id, gateway=None, txn_id=None, request=None):
+    """
+    Atomically confirms an order's payment, records the transaction/UTR ID,
+    deducts inventory exactly once, and clears the buyer's cart.
+    Returns (order, newly_confirmed_bool).
+    """
+    with transaction.atomic():
+        order = Order.objects.select_for_update().filter(id=order_id).first()
+        if not order:
+            return None, False
+        if order.payment_status == 'Completed':
+            return order, False
+
+        order.payment_status = 'Completed'
+        update_fields = ['payment_status']
+        if gateway:
+            order.payment_gateway = gateway
+            update_fields.append('payment_gateway')
+        if txn_id:
+            txn_str = str(txn_id).strip()[:100]
+            gw = (gateway or order.payment_gateway or '').lower()
+            if gw == 'instamojo':
+                order.instamojo_payment_id = txn_str
+                update_fields.append('instamojo_payment_id')
+            elif gw in ('ekqr', 'upigateway', 'upi'):
+                order.upi_utr = txn_str[:50]
+                update_fields.append('upi_utr')
+            else:
+                order.razorpay_payment_id = txn_str
+                update_fields.append('razorpay_payment_id')
+        if not order.shipping_status:
+            order.shipping_status = 'Processing'
+            update_fields.append('shipping_status')
+        order.save(update_fields=update_fields)
+        deduct_order_inventory(order)
+
+    # Clear cart outside atomic lock
+    if order.user:
+        CartItem.objects.filter(user=order.user).delete()
+    if request is not None:
+        if getattr(request, 'user', None) and request.user.is_authenticated:
+            CartItem.objects.filter(user=request.user).delete()
+        try:
+            request.session['cart'] = {}
+            request.session.modified = True
+        except Exception:
+            pass
+    return order, True
 
 
 @receiver(user_logged_in)
@@ -488,35 +539,14 @@ def register_view(request):
                 email=form.cleaned_data['email'].strip().lower(),
                 password=form.cleaned_data['password']
             )
-            profile = user.profile
+            profile, _ = Profile.objects.get_or_create(user=user)
             profile.phone_number = form.cleaned_data['phone_number'].strip()
             profile.save()
 
-            # Preserve guest cart items for newly registered user
-            guest_cart = dict(request.session.get('cart', {}))
+            # Signal handle_user_logged_in automatically merges guest session cart into CartItem
             login(request, user)
             request.session.set_expiry(0)  # Browser-close expiry by default
             request.session['_last_activity'] = timezone.now().timestamp()
-            if guest_cart:
-                for k, qty in guest_cart.items():
-                    try:
-                        pid, size = parse_cart_key(k)
-                        if pid and int(qty) > 0:
-                            prod = Product.objects.filter(id=pid, stock__gt=0).first()
-                            if prod:
-                                max_avail = prod.stock
-                                if size and prod.has_sizes:
-                                    ps = ProductSize.objects.filter(product=prod, size=size).first()
-                                    max_avail = ps.stock if ps else 0
-                                if max_avail > 0:
-                                    c_item, created = CartItem.objects.get_or_create(user=user, product=prod, size=size)
-                                    if created:
-                                        c_item.quantity = min(int(qty), max_avail)
-                                    else:
-                                        c_item.quantity = min(c_item.quantity + int(qty), max_avail)
-                                    c_item.save()
-                    except Exception:
-                        continue
 
             target = next_url if (next_url and next_url.startswith('/') and not next_url.startswith('//')) else 'home'
             return redirect(target)
@@ -890,6 +920,17 @@ def profile_view(request):
             return redirect('profile')
     else:
         form = ProfileUpdateForm(instance=profile)
+
+    # Auto-reconcile any recent pending EkQR UPI orders for this user
+    recent_pending_ekqr = Order.objects.filter(
+        user=request.user,
+        payment_gateway__in=('ekqr', 'upigateway'),
+        payment_status__in=('Pending', 'Failed'),
+        created_at__gte=timezone.now() - timezone.timedelta(days=7)
+    ).order_by('-created_at')[:5]
+    if recent_pending_ekqr.exists():
+        reconcile_ekqr_orders(queryset=recent_pending_ekqr, include_failed=True, request=request)
+
     # Strictly show only personal orders belonging to this authenticated user account
     orders = Order.objects.filter(user=request.user).prefetch_related('items__product').order_by('-created_at')
 
@@ -1410,7 +1451,7 @@ def checkout_view(request):
                 shipping_fee=shipping_fee,
                 total_price=grand_total,
                 payment_gateway='upi',
-                upi_vpa=getattr(settings, 'UPI_VPA', 'vishnuvinod3737-2@okaxis'),
+                upi_vpa=getattr(settings, 'UPI_VPA', 'Q625585005@ybl'),
                 upi_utr=upi_utr or None,
                 payment_status='Pending',
                 shipping_status='Processing'
@@ -1525,9 +1566,9 @@ def checkout_view(request):
             else:
                 # Fallback to direct UPI flow so checkout NEVER fails for customer
                 order.payment_gateway = 'upi'
-                order.upi_vpa = getattr(settings, 'UPI_VPA', 'vishnuvinod3737-2@okaxis')
+                order.upi_vpa = getattr(settings, 'UPI_VPA', 'Q625585005@ybl')
                 order.save(update_fields=['payment_gateway', 'upi_vpa'])
-                redirect_url = reverse('order_confirmation', kwargs={'order_id': order.id})
+                redirect_url = reverse('order_confirmation', kwargs={'order_id': order.id}) + '?fallback=upi'
                 return JsonResponse({
                     'status': 'success',
                     'gateway': 'upi',
@@ -1733,7 +1774,7 @@ def checkout_view(request):
         'user_email': request.user.email if request.user.is_authenticated else '',
         'razorpay_key': settings.RAZORPAY_KEY_ID,
         'active_gateway': getattr(settings, 'ACTIVE_PAYMENT_GATEWAY', 'upi').lower(),
-        'upi_vpa': getattr(settings, 'UPI_VPA', 'vishnuvinod3737-2@okaxis'),
+        'upi_vpa': getattr(settings, 'UPI_VPA', 'Q625585005@ybl'),
         'upi_payee_name': getattr(settings, 'UPI_PAYEE_NAME', 'ASHAS STORE'),
         'store_whatsapp_number': getattr(settings, 'STORE_WHATSAPP_NUMBER', '918281451481'),
     })
@@ -2040,6 +2081,7 @@ def verify_instamojo_mac(post_dict, salt):
 def create_ekqr_payment_request(order, request):
     """
     Creates an EkQR (ekqr.in / upigateway) dynamic UPI payment order.
+    Uses a unique collision-safe client_txn_id stored in order.razorpay_order_id.
     Returns API response data containing payment_url and upi_intent.
     """
     api_key = getattr(settings, 'EKQR_API_KEY', '').strip()
@@ -2055,13 +2097,17 @@ def create_ekqr_payment_request(order, request):
 
     redirect_url = request.build_absolute_uri(reverse('order_confirmation', kwargs={'order_id': order.id}))
     buyer_name = (order.full_name or 'Valued Customer')[:50]
-    buyer_email = (order.user.email if order.user and order.user.email else '') or 'support@ashasstore.in'
-    buyer_phone = re.sub(r'\D', '', str(order.phone_number))[-10:] or '8281451481'
+    raw_email = (order.user.email if order.user and order.user.email else '').strip()
+    buyer_email = raw_email if ('@' in raw_email and '.' in raw_email and ' ' not in raw_email) else 'support@ashasstore.in'
+    raw_phone_digits = re.sub(r'\D', '', str(order.phone_number or ''))
+    buyer_phone = raw_phone_digits[-10:] if len(raw_phone_digits) >= 10 else '8281451481'
+
+    client_txn_id = f"ASHAS_{order.id}_{secrets.token_hex(3)}"
 
     payload = {
         'key': api_key,
-        'client_txn_id': f"order_{order.id}",
-        'amount': f"{order.total_price:.2f}",
+        'client_txn_id': client_txn_id,
+        'amount': f"{float(order.total_price):.2f}",
         'p_info': f"Order #{order.id} - ASHAS STORE",
         'customer_name': buyer_name,
         'customer_email': buyer_email,
@@ -2075,17 +2121,19 @@ def create_ekqr_payment_request(order, request):
         if res_json.get('status'):
             data = res_json.get('data', {})
             order.payment_gateway = 'ekqr'
-            order.save(update_fields=['payment_gateway'])
+            order.razorpay_order_id = client_txn_id
+            order.save(update_fields=['payment_gateway', 'razorpay_order_id'])
             return data
         else:
-            logger.warning(f"EkQR API returned error: {res_json}")
+            logger.warning(f"EkQR API returned error for Order #{order.id}: {res_json}")
     except Exception as e:
-        logger.error(f"EkQR API request failed: {e}")
+        logger.error(f"EkQR API request failed for Order #{order.id}: {e}")
     return None
 
 def check_ekqr_order_status(order):
     """
     Checks the real-time payment status of an order via EkQR check_order_status API.
+    Uses IST (Asia/Kolkata) localdate and checks both unique client_txn_id and legacy order_{id}.
     Returns (status_bool, upi_txn_id, raw_data).
     """
     api_key = getattr(settings, 'EKQR_API_KEY', '').strip()
@@ -2093,26 +2141,94 @@ def check_ekqr_order_status(order):
         return False, None, {}
 
     import requests
-    import datetime
-    txn_date = order.created_at.strftime('%d-%m-%Y') if order.created_at else datetime.datetime.now().strftime('%d-%m-%Y')
-    payload = {
-        'key': api_key,
-        'client_txn_id': f"order_{order.id}",
-        'txn_date': txn_date
-    }
+    logger = __import__('logging').getLogger(__name__)
+
+    # EkQR operates in IST (Asia/Kolkata). Always convert UTC created_at to local IST date.
+    created_local = timezone.localtime(order.created_at) if order.created_at else timezone.localtime()
+    created_date_str = created_local.strftime('%d-%m-%Y')
+    today_date_str = timezone.localdate().strftime('%d-%m-%Y')
+
+    txn_ids_to_try = []
+    if order.razorpay_order_id and str(order.razorpay_order_id).startswith(('ASHAS_', 'order_')):
+        txn_ids_to_try.append(str(order.razorpay_order_id))
+    legacy_txn_id = f"order_{order.id}"
+    if legacy_txn_id not in txn_ids_to_try:
+        txn_ids_to_try.append(legacy_txn_id)
+
+    dates_to_try = [created_date_str]
+    if today_date_str != created_date_str:
+        dates_to_try.append(today_date_str)
+
+    last_data = {}
+    for cid in txn_ids_to_try:
+        for tdate in dates_to_try:
+            payload = {
+                'key': api_key,
+                'client_txn_id': cid,
+                'txn_date': tdate
+            }
+            try:
+                resp = requests.post('https://api.ekqr.in/api/check_order_status', json=payload, headers={'Content-Type': 'application/json'}, timeout=8)
+                res_json = resp.json()
+                if res_json.get('status'):
+                    data = res_json.get('data', {})
+                    last_data = data
+                    st = str(data.get('status') or '').strip().lower()
+                    utr = data.get('upi_txn_id') or data.get('utr') or data.get('txn_id')
+                    if st in ('success', 'credit', 'completed', 'paid', 'captured'):
+                        return True, utr, data
+                    # If EkQR returned an explicit status (scanning/created/failure), return it without falling back
+                    if st:
+                        return False, utr, data
+            except Exception as e:
+                logger.warning(f"check_ekqr_order_status error for Order #{order.id} ({cid}, {tdate}): {e}")
+    return False, None, last_data
+
+def reconcile_ekqr_orders(limit=20, include_failed=False, queryset=None, request=None):
+    """
+    Syncs recent Pending (and optionally Failed) EkQR orders against EkQR API.
+    If paid in EkQR/PhonePe Business, atomically confirms order, saves UTR, deducts stock, and clears cart.
+    """
     try:
-        resp = requests.post('https://api.ekqr.in/api/check_order_status', json=payload, headers={'Content-Type': 'application/json'}, timeout=12)
-        res_json = resp.json()
-        if res_json.get('status'):
-            data = res_json.get('data', {})
-            st = str(data.get('status') or '').lower()
-            if st in ('success', 'credit', 'completed', 'paid'):
-                return True, data.get('upi_txn_id'), data
-            return False, data.get('upi_txn_id'), data
+        if queryset is not None:
+            candidates = list(queryset[:limit])
+        else:
+            statuses = ['Pending', 'Failed'] if include_failed else ['Pending']
+            cutoff = timezone.now() - timezone.timedelta(days=7)
+            candidates = list(
+                Order.objects.filter(
+                    payment_gateway__in=('ekqr', 'upigateway'),
+                    payment_status__in=statuses,
+                    created_at__gte=cutoff
+                ).order_by('-created_at')[:limit]
+            )
+
+        synced_orders = []
+        for order in candidates:
+            ekqr_ok, ekqr_utr, data = check_ekqr_order_status(order)
+            if ekqr_ok:
+                confirmed_order, newly_confirmed = confirm_order_payment(
+                    order.id,
+                    gateway='ekqr',
+                    txn_id=ekqr_utr or f"EKQR_{order.id}",
+                    request=request
+                )
+                if newly_confirmed and confirmed_order:
+                    synced_orders.append(confirmed_order)
+            elif data:
+                st = str(data.get('status') or '').strip().lower()
+                if st in ('failure', 'failed', 'cancelled', 'canceled', 'expired') and order.payment_status != 'Completed':
+                    remark = data.get('remark') or data.get('msg') or f"EkQR UPI: Payment {st}"
+                    if order.payment_status != 'Failed' or not order.tracking_notes:
+                        order.payment_status = 'Failed'
+                        if not order.tracking_notes:
+                            order.tracking_notes = str(remark)[:250]
+                        order.save(update_fields=['payment_status', 'tracking_notes'])
+        return synced_orders
     except Exception as e:
         import logging
-        logging.getLogger(__name__).warning(f"check_ekqr_order_status error for Order #{order.id}: {e}")
-    return False, None, {}
+        logging.getLogger(__name__).warning(f"EkQR reconciliation error: {e}")
+        return []
 
 def create_instamojo_payment_request(order, request):
     """
@@ -2303,46 +2419,62 @@ def instamojo_callback(request):
 @csrf_exempt
 def upigateway_webhook(request):
     """
-    UPI Gateway (upigateway.com / ekqr.in) Webhook listener for real-time automated payment credit notifications.
+    UPI Gateway (upigateway.com / ekqr.in) Webhook listener for real-time automated payment credit & failure notifications.
     """
     import logging
     logger = logging.getLogger(__name__)
     if request.method in ('POST', 'GET'):
         try:
-            data = {}
-            if request.content_type == 'application/json' and request.body:
+            raw_data = {}
+            body_bytes = request.body or b''
+            if body_bytes.strip().startswith(b'{') or (request.content_type and 'json' in request.content_type.lower()):
                 try:
-                    data = json.loads(request.body.decode('utf-8'))
+                    raw_data = json.loads(body_bytes.decode('utf-8'))
                 except Exception:
-                    data = {}
-            if not data:
-                data = request.POST.dict() or request.GET.dict()
+                    raw_data = {}
+            if not raw_data:
+                raw_data = request.POST.dict() or request.GET.dict()
+
+            # Unwrap nested {"status": true, "data": {...}} if present
+            data = raw_data.get('data') if isinstance(raw_data.get('data'), dict) else raw_data
 
             logger.info(f"UPIGateway webhook received: keys={list(data.keys())}")
-            client_txn_id = data.get('client_txn_id') or data.get('order_id')
-            status = str(data.get('status') or '').lower()
-            upi_txn_id = data.get('upi_txn_id') or data.get('transaction_id') or data.get('utr') or data.get('id')
+            client_txn_id = data.get('client_txn_id') or data.get('order_id') or raw_data.get('client_txn_id')
+            raw_status = data.get('status') if 'status' in data else raw_data.get('status')
+            status = str(raw_status or '').strip().lower()
+            upi_txn_id = (
+                data.get('upi_txn_id') or data.get('transaction_id')
+                or data.get('utr') or data.get('txn_id') or data.get('id')
+            )
 
             if client_txn_id:
-                clean_id = str(client_txn_id).replace('order_', '').replace('ASHAS_', '').strip()
-                order = Order.objects.filter(id=int(clean_id)).first() if clean_id.isdigit() else None
+                client_txn_str = str(client_txn_id).strip()
+                order = Order.objects.filter(razorpay_order_id=client_txn_str).first()
+                if not order:
+                    match = re.search(r'(?:ASHAS_|order_)(\d+)', client_txn_str)
+                    if match:
+                        order = Order.objects.filter(id=int(match.group(1))).first()
+                    elif client_txn_str.isdigit():
+                        order = Order.objects.filter(id=int(client_txn_str)).first()
+
                 if order:
-                    if status in ('success', 'credit', 'completed', 'paid'):
-                        if order.payment_status != 'Completed':
-                            order.payment_status = 'Completed'
-                            order.payment_gateway = 'ekqr'
-                            if upi_txn_id:
-                                order.upi_utr = str(upi_txn_id)[:50]
-                            if not order.shipping_status:
-                                order.shipping_status = 'Processing'
-                            order.save(update_fields=['payment_status', 'payment_gateway', 'upi_utr', 'shipping_status'])
-                            deduct_order_inventory(order)
-                            if order.user:
-                                CartItem.objects.filter(user=order.user).delete()
+                    if status in ('success', 'credit', 'completed', 'paid', 'captured'):
+                        confirmed_order, newly_confirmed = confirm_order_payment(
+                            order.id,
+                            gateway='ekqr',
+                            txn_id=upi_txn_id or f"EKQR_{order.id}"
+                        )
+                        if newly_confirmed:
                             logger.info(f"EkQR UPIGateway webhook: Order #{order.id} confirmed with UTR {upi_txn_id}")
                         return JsonResponse({'status': True, 'message': f'Order #{order.id} marked Completed'})
-                    else:
-                        logger.warning(f"UPIGateway webhook: Order #{order.id} status was {status}")
+                    elif status in ('failure', 'failed', 'cancelled', 'canceled', 'expired'):
+                        if order.payment_status != 'Completed':
+                            remark = data.get('remark') or data.get('msg') or f"EkQR Webhook: Payment {status}"
+                            order.payment_status = 'Failed'
+                            if not order.tracking_notes:
+                                order.tracking_notes = str(remark)[:250]
+                            order.save(update_fields=['payment_status', 'tracking_notes'])
+                        logger.warning(f"UPIGateway webhook: Order #{order.id} failed ({status})")
             return JsonResponse({'status': True, 'message': 'Webhook received'})
         except Exception as e:
             logger.error(f"UPIGateway webhook error: {e}")
@@ -2438,21 +2570,32 @@ def checkout_order_status(request, order_id):
             return JsonResponse({'status': 'not_found'}, status=404)
 
         if order.payment_status == 'Completed':
+            redirect_target = f"/profile/?order_placed=true&order_id={order.id}" if request.user.is_authenticated else reverse('order_confirmation', kwargs={'order_id': order.id})
             return JsonResponse({
                 'status': 'completed',
                 'order_id': order.id,
-                'redirect_url': f"/profile/?order_placed=true&order_id={order.id}"
+                'redirect_url': redirect_target
             })
 
         if order.payment_status in ('Pending', 'Failed'):
             captured_payment_id = None
+            captured_gateway = order.payment_gateway
+            ekqr_raw_data = {}
 
             # Check 0: EkQR / UPI Gateway Payment Status
             if order.payment_gateway in ('ekqr', 'upigateway'):
-                ekqr_ok, ekqr_utr, _ = check_ekqr_order_status(order)
+                ekqr_ok, ekqr_utr, ekqr_raw_data = check_ekqr_order_status(order)
                 if ekqr_ok:
                     captured_payment_id = ekqr_utr or f"EKQR_{order.id}"
-                    order.upi_utr = captured_payment_id
+                    captured_gateway = 'ekqr'
+                elif ekqr_raw_data:
+                    st = str(ekqr_raw_data.get('status') or '').strip().lower()
+                    if st in ('failure', 'failed', 'cancelled', 'canceled', 'expired') and order.payment_status != 'Completed':
+                        remark = ekqr_raw_data.get('remark') or ekqr_raw_data.get('msg') or f"EkQR UPI: Payment {st}"
+                        order.payment_status = 'Failed'
+                        if not order.tracking_notes:
+                            order.tracking_notes = str(remark)[:250]
+                        order.save(update_fields=['payment_status', 'tracking_notes'])
 
             # Check 1: Instamojo Gateway Payment Request Status
             if order.payment_gateway == 'instamojo' and order.instamojo_payment_request_id:
@@ -2472,18 +2615,29 @@ def checkout_order_status(request, order_id):
                                 credited_pay = next((p for p in payments if str(p.get('status', '')).lower() == 'credit'), None)
                                 if str(pr.get('status', '')).lower() == 'completed' or credited_pay:
                                     captured_payment_id = credited_pay.get('payment_id') if credited_pay else (order.instamojo_payment_id or f"MOJO_{order.id}")
-                                    order.instamojo_payment_id = captured_payment_id
+                                    captured_gateway = 'instamojo'
                     except Exception:
                         pass
 
             # Check 2: Payments linked to standard Razorpay Order ID
-            if not captured_payment_id and order.razorpay_order_id and not str(order.razorpay_order_id).startswith('demo_'):
+            if (
+                not captured_payment_id
+                and order.payment_gateway not in ('ekqr', 'upigateway', 'instamojo')
+                and order.razorpay_order_id
+                and not str(order.razorpay_order_id).startswith(('demo_', 'ASHAS_', 'order_'))
+            ) or (
+                not captured_payment_id
+                and order.payment_gateway not in ('ekqr', 'upigateway', 'instamojo')
+                and order.razorpay_order_id
+                and str(order.razorpay_order_id).startswith('order_')
+            ):
                 try:
                     client = get_razorpay_client()
                     rzp_payments = client.order.payments(order.razorpay_order_id)
                     for p in rzp_payments.get('items', []):
                         if p.get('status') == 'captured':
                             captured_payment_id = p.get('id')
+                            captured_gateway = 'razorpay'
                             break
                 except Exception:
                     pass
@@ -2503,39 +2657,22 @@ def checkout_order_status(request, order_id):
                                 captured_payment_id = first_p
                         if not captured_payment_id:
                             captured_payment_id = order.razorpay_payment_link_id
+                        captured_gateway = 'razorpay'
                 except Exception:
                     pass
 
             if captured_payment_id:
-                order.payment_status = 'Completed'
-                if order.payment_gateway != 'instamojo':
-                    order.razorpay_payment_id = captured_payment_id
-                else:
-                    order.instamojo_payment_id = captured_payment_id
-                if not order.shipping_status:
-                    order.shipping_status = 'Processing'
-                update_fields = ['payment_status', 'shipping_status']
-                if order.payment_gateway == 'instamojo':
-                    update_fields.append('instamojo_payment_id')
-                else:
-                    update_fields.append('razorpay_payment_id')
-                order.save(update_fields=update_fields)
-
-                # Decrement stock safely (including size variants)
-                deduct_order_inventory(order)
-
-                # Clear cart for user and session
-                if order.user:
-                    CartItem.objects.filter(user=order.user).delete()
-                if request.user.is_authenticated:
-                    CartItem.objects.filter(user=request.user).delete()
-                request.session['cart'] = {}
-                request.session.modified = True
-
+                confirm_order_payment(
+                    order.id,
+                    gateway=captured_gateway,
+                    txn_id=captured_payment_id,
+                    request=request
+                )
+                redirect_target = f"/profile/?order_placed=true&order_id={order.id}" if request.user.is_authenticated else reverse('order_confirmation', kwargs={'order_id': order.id})
                 return JsonResponse({
                     'status': 'completed',
                     'order_id': order.id,
-                    'redirect_url': f"/profile/?order_placed=true&order_id={order.id}"
+                    'redirect_url': redirect_target
                 })
 
         return JsonResponse({
@@ -2548,23 +2685,31 @@ def checkout_order_status(request, order_id):
 def order_confirmation_view(request, order_id):
     order = get_object_or_404(Order.objects.prefetch_related('items__product'), id=order_id)
 
+    # Support explicit EkQR payment retry for unpaid orders
+    if request.GET.get('retry') == '1' and order.payment_status != 'Completed':
+        pr = create_ekqr_payment_request(order, request)
+        if pr and pr.get('payment_url'):
+            return redirect(pr['payment_url'])
+        messages.warning(request, "Unable to open automated UPI gateway right now. You can pay directly using the UPI QR below.")
+
     # Real-time EkQR / UPI Gateway verification on confirmation page load
     if order.payment_gateway in ('ekqr', 'upigateway') and order.payment_status != 'Completed':
-        ekqr_ok, ekqr_utr, _ = check_ekqr_order_status(order)
+        ekqr_ok, ekqr_utr, ekqr_data = check_ekqr_order_status(order)
         if ekqr_ok:
-            order.payment_status = 'Completed'
-            if ekqr_utr:
-                order.upi_utr = str(ekqr_utr)[:50]
-            if not order.shipping_status:
-                order.shipping_status = 'Processing'
-            order.save(update_fields=['payment_status', 'upi_utr', 'shipping_status'])
-            deduct_order_inventory(order)
-            if order.user:
-                CartItem.objects.filter(user=order.user).delete()
-            if request.user.is_authenticated:
-                CartItem.objects.filter(user=request.user).delete()
-            request.session['cart'] = {}
-            request.session.modified = True
+            order, _ = confirm_order_payment(
+                order.id,
+                gateway='ekqr',
+                txn_id=ekqr_utr or f"EKQR_{order.id}",
+                request=request
+            )
+        elif ekqr_data:
+            st = str(ekqr_data.get('status') or '').strip().lower()
+            if st in ('failure', 'failed', 'cancelled', 'canceled', 'expired') and order.payment_status != 'Completed':
+                remark = ekqr_data.get('remark') or ekqr_data.get('msg') or f"EkQR UPI: Payment {st}"
+                order.payment_status = 'Failed'
+                if not order.tracking_notes:
+                    order.tracking_notes = str(remark)[:250]
+                order.save(update_fields=['payment_status', 'tracking_notes'])
 
     if request.method == 'POST':
         screenshot_file = request.FILES.get('payment_screenshot') or request.FILES.get('screenshot')
@@ -2597,7 +2742,7 @@ def order_confirmation_view(request, order_id):
             return redirect('order_confirmation', order_id=order.id)
 
     items = order.items.select_related('product').all()
-    upi_vpa = getattr(settings, 'UPI_VPA', 'vishnuvinod3737-2@okaxis')
+    upi_vpa = getattr(settings, 'UPI_VPA', 'Q625585005@ybl')
     upi_payee_name = getattr(settings, 'UPI_PAYEE_NAME', 'ASHAS STORE')
     store_whatsapp = getattr(settings, 'STORE_WHATSAPP_NUMBER', '918281451481')
 
@@ -2613,6 +2758,7 @@ def order_confirmation_view(request, order_id):
         'store_whatsapp': store_whatsapp,
         'upi_intent': upi_intent,
         'qr_code_url': qr_code_url,
+        'is_fallback_upi': request.GET.get('fallback') == 'upi',
     })
 
 def contact_submit(request):
@@ -2777,15 +2923,28 @@ def adminpp_orders(request):
     export_excel = request.GET.get('export', '')
     do_sync = request.GET.get('sync', '').lower() == 'true'
 
-    # Auto-reconcile on demand or if there are pending orders
-    if do_sync or Order.objects.filter(payment_status='Pending').exists():
-        synced = reconcile_razorpay_orders()
-        if do_sync:
-            if synced:
-                names = ", ".join([f"#{o.id} ({o.full_name})" for o in synced])
-                messages.success(request, f"✓ Successfully reconciled {len(synced)} order(s) from Razorpay: {names}! Status updated to PAID.")
-            else:
-                messages.info(request, "Razorpay Sync: All captured payments are already reconciled.")
+    # Auto-reconcile pending EkQR UPI orders (always) and pending Razorpay orders if present
+    ekqr_pending_exists = Order.objects.filter(
+        payment_gateway__in=('ekqr', 'upigateway'),
+        payment_status='Pending',
+        created_at__gte=timezone.now() - timezone.timedelta(days=7)
+    ).exists()
+    rzp_pending_exists = Order.objects.filter(
+        payment_gateway='razorpay',
+        payment_status='Pending',
+        created_at__gte=timezone.now() - timezone.timedelta(days=30)
+    ).exists()
+
+    ekqr_synced = reconcile_ekqr_orders(include_failed=do_sync) if (do_sync or ekqr_pending_exists) else []
+    rzp_synced = reconcile_razorpay_orders() if (do_sync or rzp_pending_exists) else []
+
+    if do_sync:
+        all_synced = ekqr_synced + rzp_synced
+        if all_synced:
+            names = ", ".join([f"#{o.id} ({o.full_name})" for o in all_synced])
+            messages.success(request, f"✓ Successfully reconciled {len(all_synced)} paid order(s): {names}! Status updated to PAID.")
+        else:
+            messages.info(request, "Payment Sync: All confirmed EkQR & gateway payments are already up to date.")
 
     base_orders = Order.objects.prefetch_related('items__product__category')
 
@@ -2849,7 +3008,7 @@ def adminpp_orders(request):
                 float(o.total_price),
                 float(o.shipping_fee or 0.0),
                 o.payment_status,
-                o.razorpay_payment_id or '',
+                o.upi_utr or o.razorpay_payment_id or o.instamojo_payment_id or '',
                 o.tracking_id or 'Not Assigned',
                 o.carrier or 'India Post',
                 o.get_shipping_status_display() if hasattr(o, 'get_shipping_status_display') else o.shipping_status,
@@ -2866,26 +3025,27 @@ def adminpp_orders(request):
     db_engine = settings.DATABASES['default']['ENGINE'].split('.')[-1]
     is_postgres = 'postgres' in db_engine or bool(os.environ.get('DATABASE_URL'))
 
-    # Razorpay Gateway Health & Live Payments Preview
+    # Razorpay Gateway Health Preview only when Razorpay is active
     rzp_live_payments = []
-    try:
-        client = get_razorpay_client()
-        rzp_res = client.payment.all({'count': 5})
-        for item in rzp_res.get('items', []):
-            created_ts = item.get('created_at')
-            created_dt = timezone.datetime.fromtimestamp(created_ts, tz=timezone.get_current_timezone()) if created_ts else None
-            rzp_live_payments.append({
-                'id': item.get('id'),
-                'amount': (item.get('amount') or 0) / 100,
-                'status': item.get('status'),
-                'captured': item.get('captured'),
-                'method': item.get('method'),
-                'vpa': item.get('vpa'),
-                'created_at': created_dt,
-                'order_id': item.get('order_id'),
-            })
-    except Exception:
-        pass
+    if getattr(settings, 'ACTIVE_PAYMENT_GATEWAY', 'ekqr').lower() == 'razorpay':
+        try:
+            client = get_razorpay_client()
+            rzp_res = client.payment.all({'count': 5})
+            for item in rzp_res.get('items', []):
+                created_ts = item.get('created_at')
+                created_dt = timezone.datetime.fromtimestamp(created_ts, tz=timezone.get_current_timezone()) if created_ts else None
+                rzp_live_payments.append({
+                    'id': item.get('id'),
+                    'amount': (item.get('amount') or 0) / 100,
+                    'status': item.get('status'),
+                    'captured': item.get('captured'),
+                    'method': item.get('method'),
+                    'vpa': item.get('vpa'),
+                    'created_at': created_dt,
+                    'order_id': item.get('order_id'),
+                })
+        except Exception:
+            pass
 
     return render(request, 'adminpp_orders.html', {
         'orders': orders,
@@ -2922,12 +3082,11 @@ def adminpp_order_detail(request, order_id):
     if request.method == 'POST':
         action = request.POST.get('action')
         if action == 'verify_upi':
-            order.payment_status = 'Completed'
-            if not order.shipping_status:
-                order.shipping_status = 'Processing'
-            order.save(update_fields=['payment_status', 'shipping_status'])
-            deduct_order_inventory(order)
-            messages.success(request, f"✓ Order #{order.id} payment verified! Status updated to PAID (Captured) and ready for dispatch.")
+            _, newly_confirmed = confirm_order_payment(order.id, gateway=order.payment_gateway or 'upi')
+            if newly_confirmed:
+                messages.success(request, f"✓ Order #{order.id} payment verified! Status updated to PAID (Captured) and ready for dispatch.")
+            else:
+                messages.info(request, f"Order #{order.id} is already marked as PAID.")
             return redirect('adminpp_order_detail', order_id=order.id)
 
         elif action == 'quick_dispatch':
@@ -3043,12 +3202,8 @@ def adminpp_quick_dispatch(request, order_id):
 @staff_required
 def adminpp_verify_upi_payment(request, order_id):
     order = get_object_or_404(Order, id=order_id)
-    if order.payment_status != 'Completed':
-        order.payment_status = 'Completed'
-        if not order.shipping_status:
-            order.shipping_status = 'Processing'
-        order.save(update_fields=['payment_status', 'shipping_status'])
-        deduct_order_inventory(order)
+    order, newly_confirmed = confirm_order_payment(order.id, gateway=order.payment_gateway or 'upi')
+    if newly_confirmed:
         msg = f"✓ Order #{order.id} payment verified! Status changed to PAID (Captured) and moved to Ready to Dispatch queue."
         messages.success(request, msg)
     else:
@@ -3073,22 +3228,22 @@ def adminpp_reconcile_order(request, order_id):
     if order.payment_gateway in ('ekqr', 'upigateway'):
         success, upi_utr, data = check_ekqr_order_status(order)
         if success:
-            if order.payment_status != 'Completed':
-                order.payment_status = 'Completed'
-                if upi_utr:
-                    order.upi_utr = str(upi_utr)[:50]
-                if not order.shipping_status:
-                    order.shipping_status = 'Processing'
-                order.save(update_fields=['payment_status', 'upi_utr', 'shipping_status'])
-                deduct_order_inventory(order)
-                if order.user:
-                    CartItem.objects.filter(user=order.user).delete()
+            order, _ = confirm_order_payment(
+                order.id,
+                gateway='ekqr',
+                txn_id=upi_utr or f"EKQR_{order.id}"
+            )
             msg = f"✓ Verified via EkQR! Payment confirmed for Order #{order.id} (UTR: {upi_utr or 'Received'}). Order is confirmed as PAID."
             if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.GET.get('format') == 'json':
                 return JsonResponse({'status': 'success', 'order_id': order.id, 'payment_id': upi_utr, 'message': msg})
             messages.success(request, msg)
         else:
             current_status = data.get('status') if data else 'Not Completed'
+            if str(current_status).lower() in ('failure', 'failed', 'cancelled', 'canceled', 'expired') and order.payment_status != 'Completed':
+                order.payment_status = 'Failed'
+                if not order.tracking_notes:
+                    order.tracking_notes = f"EkQR Bank Check: {current_status}"[:250]
+                order.save(update_fields=['payment_status', 'tracking_notes'])
             msg = f"EkQR Bank Check: Payment for Order #{order.id} is currently {current_status}. Funds have not yet reached the bank account."
             if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.GET.get('format') == 'json':
                 return JsonResponse({'status': 'not_found', 'order_id': order.id, 'message': msg}, status=404)

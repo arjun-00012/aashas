@@ -1,5 +1,6 @@
 import json
-from django.test import TestCase, Client
+from datetime import datetime, timezone as dt_timezone
+from django.test import TestCase, Client, override_settings
 from django.contrib.auth.models import User
 from django.urls import reverse
 from django.utils import timezone
@@ -526,6 +527,7 @@ class ShippingCalculationTests(TestCase):
         self.assertEqual(calculate_shipping_fee([self.bracelet_product], pincode="560001"), 95.0)
 
 
+@override_settings(ACTIVE_PAYMENT_GATEWAY='razorpay')
 class CheckoutShippingIntegrationTests(TestCase):
     def setUp(self):
         self.client = Client()
@@ -1290,6 +1292,7 @@ class ProductDescriptionAndCheckoutAddressTests(TestCase):
         self.product.refresh_from_db()
         self.assertEqual(self.product.description, new_desc)
 
+    @override_settings(ACTIVE_PAYMENT_GATEWAY='razorpay')
     @patch('store.views.get_razorpay_client')
     def test_checkout_post_stores_all_eight_address_fields(self, mock_get_client):
         """Checkout POST creates Order with all 8 fields: name, address, landmark, pincode, district, state, phone 1, phone 2."""
@@ -1757,6 +1760,7 @@ class UpiQrAndStatusPollingTests(TestCase):
         )
         self.client.login(username="qr_tester", password="Password123!")
 
+    @override_settings(ACTIVE_PAYMENT_GATEWAY='razorpay')
     @patch('store.views.get_razorpay_client')
     def test_checkout_post_returns_qr_code_and_payment_link(self, mock_client_getter):
         """Checkout POST creates a payment link and returns dynamic QR URL and short link URL."""
@@ -2077,6 +2081,308 @@ class ProductSizeChartTests(TestCase):
         self.assertNotContains(resp2, 'id="pdpOpenSizeChartBtn"')
         self.assertNotContains(resp2, 'id="sizeChartModal"')
         self.assertNotContains(resp2, 'id="pdpSizeSection"')
+
+
+@override_settings(ACTIVE_PAYMENT_GATEWAY='ekqr', EKQR_API_KEY='test-ekqr-key')
+class EkQRPaymentAndFullSiteTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.category = Category.objects.create(name="Chains", slug="chains")
+        self.product = Product.objects.create(
+            category=self.category,
+            name="Obsidian Chain",
+            price=999.00,
+            stock=10,
+            is_trending=True
+        )
+        self.buyer = User.objects.create_user(
+            username="ekqr_buyer",
+            email="ekqr_buyer@example.com",
+            password="BuyerPass123!"
+        )
+        self.admin = User.objects.create_superuser(
+            username="ekqr_admin",
+            email="ekqr_admin@ashasstore.in",
+            password="AdminPass123!"
+        )
+
+    @patch('requests.post')
+    def test_ekqr_checkout_webhook_and_admin_visibility(self, mock_post):
+        """EkQR checkout -> webhook confirmation -> stock deducted once -> visible in admin Ready to Dispatch."""
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = {
+            'status': True,
+            'data': {
+                'order_id': 9001,
+                'payment_url': 'https://merchant.ekqr.in/pay/test9001',
+                'upi_intent': {'bhim_link': 'upi://pay?...'}
+            }
+        }
+        mock_post.return_value = mock_resp
+
+        self.client.login(username='ekqr_buyer', password='BuyerPass123!')
+        CartItem.objects.create(user=self.buyer, product=self.product, quantity=2)
+
+        res = self.client.post(reverse('checkout'), {
+            'full_name': 'Kiran Raj',
+            'shipping_address': 'MG Road, Kozhikode',
+            'pincode': '673001',
+            'district': 'Kozhikode',
+            'state': 'Kerala',
+            'phone_number': '9876543210',
+            'delivery_region': 'kerala',
+        })
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data['status'], 'success')
+        self.assertEqual(data['gateway'], 'ekqr')
+        self.assertEqual(data['payment_url'], 'https://merchant.ekqr.in/pay/test9001')
+
+        order = Order.objects.get(id=data['order_id'])
+        self.assertEqual(order.payment_gateway, 'ekqr')
+        self.assertEqual(order.payment_status, 'Pending')
+        self.assertTrue(order.razorpay_order_id.startswith(f"ASHAS_{order.id}_"))
+
+        # Simulate EkQR async webhook notification (nested JSON payload)
+        wh_payload = {
+            'status': True,
+            'data': {
+                'client_txn_id': order.razorpay_order_id,
+                'status': 'success',
+                'upi_txn_id': '435198765432'
+            }
+        }
+        wh_res = self.client.post(
+            reverse('upigateway_webhook'),
+            data=json.dumps(wh_payload),
+            content_type='application/json'
+        )
+        self.assertEqual(wh_res.status_code, 200)
+
+        # Duplicate webhook call should be idempotent (no double stock deduction)
+        self.client.post(
+            reverse('upigateway_webhook'),
+            data=json.dumps(wh_payload),
+            content_type='application/json'
+        )
+
+        order.refresh_from_db()
+        self.assertEqual(order.payment_status, 'Completed')
+        self.assertEqual(order.upi_utr, '435198765432')
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock, 8)  # 10 - 2 = 8
+        self.assertEqual(CartItem.objects.filter(user=self.buyer).count(), 0)
+
+        # Admin opens /adminpp/orders/ -> order MUST appear in Ready to Dispatch!
+        self.client.login(username='ekqr_admin', password='AdminPass123!')
+        admin_res = self.client.get(reverse('adminpp_orders'))
+        self.assertEqual(admin_res.status_code, 200)
+        self.assertIn(order, list(admin_res.context['orders']))
+        self.assertContains(admin_res, 'Kiran Raj')
+        self.assertContains(admin_res, '435198765432')
+
+    @patch('requests.post')
+    def test_adminpp_orders_auto_reconciles_missed_ekqr_payment(self, mock_post):
+        """If webhook missed and user closed browser after paying EkQR, admin opening /adminpp/orders/ auto-confirms it."""
+        order = Order.objects.create(
+            user=self.buyer,
+            full_name='Meera Nair',
+            phone_number='9876500001',
+            shipping_address='Thrissur, Kerala',
+            total_price=1054.00,
+            payment_gateway='ekqr',
+            razorpay_order_id='ASHAS_TEST_999',
+            payment_status='Pending'
+        )
+        OrderItem.objects.create(order=order, product=self.product, price=999.00, quantity=1)
+        CartItem.objects.create(user=self.buyer, product=self.product, quantity=1)
+
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = {
+            'status': True,
+            'data': {
+                'status': 'success',
+                'upi_txn_id': '555666777888'
+            }
+        }
+        mock_post.return_value = mock_resp
+
+        self.client.login(username='ekqr_admin', password='AdminPass123!')
+        admin_res = self.client.get(reverse('adminpp_orders'))
+        self.assertEqual(admin_res.status_code, 200)
+
+        order.refresh_from_db()
+        self.assertEqual(order.payment_status, 'Completed')
+        self.assertEqual(order.upi_utr, '555666777888')
+        self.assertIn(order, list(admin_res.context['orders']))
+        self.assertContains(admin_res, 'Meera Nair')
+        self.assertEqual(CartItem.objects.filter(user=self.buyer).count(), 0)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock, 9)
+
+    @patch('requests.post')
+    def test_ekqr_timezone_uses_ist_localdate_near_midnight(self, mock_post):
+        """Orders created at 01:00 IST (19:30 UTC previous day) must query EkQR with IST date."""
+        order = Order.objects.create(
+            user=self.buyer,
+            full_name='Night Buyer',
+            phone_number='9876511111',
+            shipping_address='Kochi',
+            total_price=999.00,
+            payment_gateway='ekqr',
+            payment_status='Pending'
+        )
+        # 2026-12-09 19:30 UTC == 2026-12-10 01:00 IST
+        utc_dt = datetime(2026, 12, 9, 19, 30, 0, tzinfo=dt_timezone.utc)
+        Order.objects.filter(id=order.id).update(created_at=utc_dt)
+        order.refresh_from_db()
+
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = {
+            'status': True,
+            'data': {'status': 'success', 'upi_txn_id': 'IST_UTR_01'}
+        }
+        mock_post.return_value = mock_resp
+
+        from store.views import check_ekqr_order_status
+        ok, utr, _ = check_ekqr_order_status(order)
+        self.assertTrue(ok)
+        self.assertEqual(utr, 'IST_UTR_01')
+        called_payload = mock_post.call_args[1]['json']
+        self.assertEqual(called_payload['txn_date'], '10-12-2026')
+
+    @patch('requests.post')
+    def test_checkout_order_status_saves_ekqr_upi_utr(self, mock_post):
+        """Polling /checkout/status/<id>/ for EkQR saves upi_utr cleanly and clears cart."""
+        order = Order.objects.create(
+            user=self.buyer,
+            full_name='Poll Buyer',
+            phone_number='9876522222',
+            shipping_address='Calicut',
+            total_price=999.00,
+            payment_gateway='ekqr',
+            payment_status='Pending'
+        )
+        OrderItem.objects.create(order=order, product=self.product, price=999.00, quantity=1)
+        CartItem.objects.create(user=self.buyer, product=self.product, quantity=1)
+
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = {
+            'status': True,
+            'data': {'status': 'success', 'upi_txn_id': 'POLL_UTR_777'}
+        }
+        mock_post.return_value = mock_resp
+
+        self.client.login(username='ekqr_buyer', password='BuyerPass123!')
+        res = self.client.get(reverse('checkout_order_status', args=[order.id]))
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()['status'], 'completed')
+
+        order.refresh_from_db()
+        self.assertEqual(order.payment_status, 'Completed')
+        self.assertEqual(order.upi_utr, 'POLL_UTR_777')
+        self.assertEqual(CartItem.objects.filter(user=self.buyer).count(), 0)
+
+    def test_upigateway_webhook_marks_failed_payment_with_reason(self):
+        """Failed UPI payment webhook records Failed status and failure reason for admin WhatsApp recovery."""
+        order = Order.objects.create(
+            user=self.buyer,
+            full_name='Fail Buyer',
+            phone_number='9876533333',
+            shipping_address='Kannur',
+            total_price=999.00,
+            payment_gateway='ekqr',
+            razorpay_order_id='ASHAS_FAIL_101',
+            payment_status='Pending'
+        )
+        res = self.client.post(
+            reverse('upigateway_webhook'),
+            data=json.dumps({
+                'client_txn_id': 'ASHAS_FAIL_101',
+                'status': 'failure',
+                'remark': 'Cancelled by customer in Google Pay'
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res.status_code, 200)
+        order.refresh_from_db()
+        self.assertEqual(order.payment_status, 'Failed')
+        self.assertIn('Cancelled by customer in Google Pay', order.tracking_notes)
+
+    def test_order_confirmation_defines_open_gpay_and_handles_pending_ekqr(self):
+        """Order confirmation page defines openConfirmationGooglePay and distinguishes pending EkQR from paid."""
+        order = Order.objects.create(
+            user=self.buyer,
+            full_name='Confirm Test',
+            phone_number='9876544444',
+            shipping_address='Kozhikode',
+            total_price=999.00,
+            payment_gateway='ekqr',
+            payment_status='Pending'
+        )
+        with patch('store.views.check_ekqr_order_status', return_value=(False, None, {})):
+            res = self.client.get(reverse('order_confirmation', args=[order.id]))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'function openConfirmationGooglePay()')
+        self.assertContains(res, 'Confirming Your UPI Payment')
+        self.assertNotContains(res, 'Order Placed Successfully!')
+
+    def test_register_does_not_double_guest_cart_quantity(self):
+        """Guest buying 1 item and registering must keep cart quantity at 1, not 2."""
+        self.client.get(reverse('add_to_cart', args=[self.product.id]))
+        reg_res = self.client.post(reverse('register'), {
+            'username': 'fresh_buyer',
+            'email': 'fresh_buyer@example.com',
+            'phone_number': '9876555555',
+            'password': 'StrongPass123!',
+            'confirm_password': 'StrongPass123!',
+            'next': '/checkout/'
+        })
+        self.assertEqual(reg_res.status_code, 302)
+        new_user = User.objects.get(username='fresh_buyer')
+        ci = CartItem.objects.get(user=new_user, product=self.product)
+        self.assertEqual(ci.quantity, 1)
+
+    def test_all_public_and_admin_website_routes_healthy(self):
+        """Smoke test every public, SEO, auth, and admin route across the website."""
+        public_urls = [
+            reverse('home'),
+            reverse('category_detail', args=['chains']),
+            reverse('category_detail', args=['all']),
+            reverse('product_detail', args=[self.product.id]),
+            reverse('cart'),
+            reverse('login'),
+            reverse('register'),
+            reverse('forgot_password'),
+            reverse('about'),
+            reverse('terms'),
+            reverse('privacy'),
+            reverse('refund_policy'),
+            reverse('shipping_policy'),
+            reverse('contact'),
+            reverse('robots_txt'),
+            reverse('sitemap_xml'),
+            reverse('ping'),
+            reverse('health'),
+        ]
+        for url in public_urls:
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200, f"Public URL failed: {url} -> {resp.status_code}")
+
+        # Staff admin routes
+        self.client.login(username='ekqr_admin', password='AdminPass123!')
+        admin_urls = [
+            reverse('adminpp_dashboard'),
+            reverse('adminpp_orders'),
+            reverse('adminpp_orders') + '?payment=incomplete',
+            reverse('adminpp_orders') + '?payment=dispatched',
+            reverse('adminpp_orders') + '?payment=all',
+            reverse('category_add'),
+            reverse('product_add'),
+        ]
+        for url in admin_urls:
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200, f"Admin URL failed: {url} -> {resp.status_code}")
 
 
 

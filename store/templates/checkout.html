@@ -427,6 +427,7 @@
         .btn-pay-now {
             min-height: 48px;
             font-size: 0.9rem;
+        }
     }
 
 </style>
@@ -715,7 +716,7 @@
                             <div class="d-flex align-items-center justify-content-between p-2 rounded-3 bg-white border mb-2.5 shadow-sm" style="cursor: pointer;" onclick="copyUpiId()" title="Click to copy UPI ID">
                                 <div>
                                     <small class="text-muted d-block" style="font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em;">Official Store UPI ID</small>
-                                    <code id="upiVpaText" class="fw-bold text-dark" style="font-size: 0.88rem;">{{ upi_vpa|default:'vishnuvinod3737-2@okaxis' }}</code>
+                                    <code id="upiVpaText" class="fw-bold text-dark" style="font-size: 0.88rem;">{{ upi_vpa|default:'Q625585005@ybl' }}</code>
                                 </div>
                                 <span class="badge bg-light text-dark border rounded-pill px-2 py-1 small">
                                     <i class="bi bi-clipboard"></i> Copy
@@ -725,7 +726,7 @@
                             <!-- Dynamic UPI QR Code for Desktop or In-Store Scanning -->
                             <div class="text-center p-2 rounded bg-white border">
                                 <div class="text-muted small mb-1" style="font-size: 0.72rem;">Or scan QR code using Google Pay:</div>
-                                <img id="checkoutQrImg" src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=6&data=upi%3A%2F%2Fpay%3Fpa%3D{{ upi_vpa|default:'vishnuvinod3737-2@okaxis' }}%26pn%3DASHAS%20STORE%26am%3D{{ total|floatformat:2 }}%26cu%3DINR%26tn%3DOrder_ASHAS" alt="UPI QR Code" class="img-fluid rounded border shadow-sm p-1" style="width: 160px; height: 160px;">
+                                <img id="checkoutQrImg" src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=6&data=upi%3A%2F%2Fpay%3Fpa%3D{{ upi_vpa|default:'Q625585005@ybl' }}%26pn%3DASHAS%20STORE%26am%3D{{ total|floatformat:2 }}%26cu%3DINR%26tn%3DOrder_ASHAS" alt="UPI QR Code" class="img-fluid rounded border shadow-sm p-1" style="width: 160px; height: 160px;">
                                 <div class="text-secondary small mt-1" style="font-size: 0.7rem;">Payee: <strong>{{ upi_payee_name|default:'ASHAS STORE' }}</strong></div>
                             </div>
                         </div>
@@ -854,7 +855,7 @@
 document.addEventListener('DOMContentLoaded', function() {
     // Helper: Copy UPI ID
     window.copyUpiId = function() {
-        const vpa = "{{ upi_vpa|default:'vishnuvinod3737-2@okaxis' }}";
+        const vpa = "{{ upi_vpa|default:'Q625585005@ybl' }}";
         if (navigator.clipboard) {
             navigator.clipboard.writeText(vpa).then(() => {
                 const btnCopy = document.getElementById('btnCopyUpi');
@@ -946,7 +947,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // Direct Google Pay Launcher - strictly opens Google Pay (com.google.android.apps.nbu.paisa.user) and bypasses WhatsApp
     window.openGooglePay = function(e) {
         if (e) e.preventDefault();
-        const vpa = "{{ upi_vpa|default:'vishnuvinod3737-2@okaxis' }}";
+        const vpa = "{{ upi_vpa|default:'Q625585005@ybl' }}";
         const payee = encodeURIComponent("{{ upi_payee_name|default:'ASHAS STORE' }}");
         const formatted = parseFloat(getCurrentTotal()).toFixed(2);
         const note = encodeURIComponent("Order_ASHAS");
@@ -975,7 +976,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // Direct PhonePe Launcher
     window.openPhonePe = function(e) {
         if (e) e.preventDefault();
-        const vpa = "{{ upi_vpa|default:'vishnuvinod3737-2@okaxis' }}";
+        const vpa = "{{ upi_vpa|default:'Q625585005@ybl' }}";
         const payee = encodeURIComponent("{{ upi_payee_name|default:'ASHAS STORE' }}");
         const formatted = parseFloat(getCurrentTotal()).toFixed(2);
         const note = encodeURIComponent("Order_ASHAS");
@@ -990,7 +991,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // Direct Paytm Launcher
     window.openPaytm = function(e) {
         if (e) e.preventDefault();
-        const vpa = "{{ upi_vpa|default:'vishnuvinod3737-2@okaxis' }}";
+        const vpa = "{{ upi_vpa|default:'Q625585005@ybl' }}";
         const payee = encodeURIComponent("{{ upi_payee_name|default:'ASHAS STORE' }}");
         const formatted = parseFloat(getCurrentTotal()).toFixed(2);
         const note = encodeURIComponent("Order_ASHAS");
@@ -1003,7 +1004,7 @@ document.addEventListener('DOMContentLoaded', function() {
     };
 
     function updateUpiPayUrls(totalAmount) {
-        const vpa = "{{ upi_vpa|default:'vishnuvinod3737-2@okaxis' }}";
+        const vpa = "{{ upi_vpa|default:'Q625585005@ybl' }}";
         const payee = encodeURIComponent("{{ upi_payee_name|default:'ASHAS STORE' }}");
         const formatted = parseFloat(totalAmount).toFixed(2);
         document.querySelectorAll('.upi-total-text').forEach(el => el.textContent = formatted);
@@ -1380,7 +1381,7 @@ document.addEventListener('DOMContentLoaded', function() {
         formData.append('phone_number', phoneNumber);
         formData.append('phone_number_2', phoneNumber2);
         formData.append('delivery_region', finalRegion);
-        formData.append('payment_method', '{{ active_gateway|default:"razorpay" }}');
+        formData.append('payment_method', '{{ active_gateway|default:"ekqr" }}');
         formData.append('csrfmiddlewaretoken', '{{ csrf_token }}');
 
         const proofFile = document.getElementById('payment_screenshot');

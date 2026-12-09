@@ -146,15 +146,15 @@
                         </span>
                     </div>
 
-                    {% if order.payment_gateway == 'upi' %}
+                    {% if order.payment_status != 'Completed' or order.payment_gateway == 'upi' %}
                     <div class="d-flex align-items-center justify-content-between p-2 mb-2.5 rounded bg-white border small flex-wrap gap-2">
                         <div class="d-flex align-items-center gap-2">
-                            <span class="badge rounded-pill text-white" style="background:#6366f1; font-size:0.65rem;"><i class="bi bi-qr-code me-1"></i>Direct UPI</span>
+                            <span class="badge rounded-pill text-white" style="background:{% if order.payment_gateway == 'ekqr' %}#0d9488{% else %}#6366f1{% endif %}; font-size:0.65rem;"><i class="bi bi-qr-code me-1"></i>{% if order.payment_gateway == 'ekqr' %}UPI Payment{% else %}Direct UPI{% endif %}</span>
                             {% if order.upi_utr %}<span class="text-muted" style="font-size:0.72rem;">UTR: <strong class="text-dark">{{ order.upi_utr }}</strong></span>{% endif %}
                         </div>
                         <div class="d-flex align-items-center gap-1.5">
                             <a href="{% url 'order_confirmation' order.id %}" class="btn btn-outline-dark btn-sm rounded-pill py-0.5 px-2.5" style="font-size:0.72rem;">
-                                <i class="bi bi-eye me-1"></i>View Details / Proof
+                                <i class="bi bi-eye me-1"></i>{% if order.payment_status != 'Completed' %}Verify / Pay{% else %}View Details{% endif %}
                             </a>
                             <a href="{{ order.customer_whatsapp_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm rounded-pill py-0.5 px-2.5 text-white" style="font-size:0.72rem; background:#25D366; border-color:#25D366;">
                                 <i class="bi bi-whatsapp me-1"></i>Share on WhatsApp
@@ -184,7 +184,7 @@
                             {% endfor %}
                         </div>
                         <div class="d-flex justify-content-between align-items-center mt-2 pt-1">
-                            <span class="text-secondary small">Total Paid:</span>
+                            <span class="text-secondary small">{% if order.payment_status == 'Completed' %}Total Paid:{% else %}Order Total:{% endif %}</span>
                             <div class="text-end">
                                 <span class="fw-bold text-dark fs-6">₹{{ order.total_price }}</span>
                                 {% if order.shipping_fee and order.shipping_fee > 0 %}
@@ -233,11 +233,16 @@
                         <div class="order-progress-track mb-3 p-2.5 rounded-3 bg-light border border-secondary border-opacity-10">
                             <div class="d-flex justify-content-between text-center position-relative" style="font-size: 0.72rem;">
                                 <div class="flex-fill">
+                                    {% if order.payment_status == 'Completed' %}
                                     <div class="step-dot active mb-1 mx-auto rounded-circle d-flex align-items-center justify-content-center bg-success text-white" style="width: 26px; height: 26px; font-size: 0.7rem;"><i class="bi bi-check-lg"></i></div>
                                     <span class="fw-semibold text-dark d-block">Paid</span>
+                                    {% else %}
+                                    <div class="step-dot mb-1 mx-auto rounded-circle d-flex align-items-center justify-content-center bg-warning text-dark" style="width: 26px; height: 26px; font-size: 0.7rem;"><i class="bi bi-hourglass-split"></i></div>
+                                    <span class="fw-semibold text-warning d-block">{{ order.payment_status }}</span>
+                                    {% endif %}
                                 </div>
                                 <div class="flex-fill">
-                                    <div class="step-dot mb-1 mx-auto rounded-circle d-flex align-items-center justify-content-center {% if order.shipping_status == 'Processing' or order.shipping_status == 'Dispatched' or order.shipping_status == 'In Transit' or order.shipping_status == 'Out for Delivery' or order.shipping_status == 'Delivered' %}bg-success text-white{% else %}bg-secondary text-white{% endif %}" style="width: 26px; height: 26px; font-size: 0.7rem;"><i class="bi bi-box-seam"></i></div>
+                                    <div class="step-dot mb-1 mx-auto rounded-circle d-flex align-items-center justify-content-center {% if order.payment_status == 'Completed' and order.shipping_status in 'Processing,Dispatched,In Transit,Out for Delivery,Delivered' %}bg-success text-white{% else %}bg-secondary bg-opacity-25 text-muted{% endif %}" style="width: 26px; height: 26px; font-size: 0.7rem;"><i class="bi bi-box-seam"></i></div>
                                     <span class="fw-semibold text-dark d-block">Packed</span>
                                 </div>
                                 <div class="flex-fill">

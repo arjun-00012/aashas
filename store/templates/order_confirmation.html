@@ -97,25 +97,63 @@
     {% endif %}
 
     <div class="order-confirm-card mb-4 text-center">
-        <!-- Success Badge & Heading -->
+        <!-- Success / Status Icon & Heading -->
+        {% if order.payment_status == 'Completed' %}
         <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3" style="width: 72px; height: 72px; background: #f0fdf4; color: #16a34a; font-size: 2.5rem;">
             <i class="bi bi-check-circle-fill"></i>
         </div>
-        <h2 class="fw-bold text-dark font-outfit mb-1" style="letter-spacing: -0.02em;">Order Placed Successfully!</h2>
+        <h2 class="fw-bold text-dark font-outfit mb-1" style="letter-spacing: -0.02em;">Payment Verified &amp; Order Placed!</h2>
         <p class="text-muted mb-3" style="font-size: 0.95rem;">
-            Thank you, <strong class="text-dark">{{ order.full_name }}</strong>! We have received your order <strong>#{{ order.id }}</strong>.
+            Thank you, <strong class="text-dark">{{ order.full_name }}</strong>! Your payment for Order <strong>#{{ order.id }}</strong> is confirmed.
         </p>
-
-        <!-- Status Pill -->
-        <div class="d-inline-flex align-items-center gap-2 px-3 py-1.5 rounded-pill mb-4 {% if order.payment_status == 'Completed' %}status-badge-completed{% else %}status-badge-pending{% endif %}">
-            {% if order.payment_status == 'Completed' %}
-                <i class="bi bi-patch-check-fill text-success fs-5"></i>
-                <span>Payment Verified &bull; Order Ready for India Post Dispatch</span>
-            {% else %}
-                <i class="bi bi-hourglass-split text-warning fs-5"></i>
-                <span>Payment Verification Pending &bull; Order Confirmed</span>
-            {% endif %}
+        <div class="d-inline-flex align-items-center gap-2 px-3 py-1.5 rounded-pill mb-4 status-badge-completed">
+            <i class="bi bi-patch-check-fill text-success fs-5"></i>
+            <span>Payment Verified &bull; Order Ready for India Post Dispatch</span>
         </div>
+        {% elif order.payment_status == 'Failed' %}
+        <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3" style="width: 72px; height: 72px; background: #fef2f2; color: #dc2626; font-size: 2.5rem;">
+            <i class="bi bi-x-circle-fill"></i>
+        </div>
+        <h2 class="fw-bold text-dark font-outfit mb-1" style="letter-spacing: -0.02em;">Payment Not Completed</h2>
+        <p class="text-muted mb-3" style="font-size: 0.95rem;">
+            Order <strong>#{{ order.id }}</strong> was not paid yet. You can retry UPI payment below or pay directly via QR.
+        </p>
+        <div class="d-flex flex-wrap justify-content-center gap-2 mb-4">
+            <a href="?retry=1" class="btn btn-dark rounded-pill px-4 py-2 fw-bold shadow-sm" style="background: #171614;">
+                <i class="bi bi-arrow-repeat me-1"></i> Retry UPI Payment Now
+            </a>
+        </div>
+        {% elif order.payment_gateway in 'ekqr,upigateway' %}
+        <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3" style="width: 72px; height: 72px; background: #fffbeb; color: #d97706; font-size: 2.5rem;" id="ekqrStatusIconWrap">
+            <span class="spinner-border text-warning" role="status" style="width: 2.2rem; height: 2.2rem;" id="ekqrConfirmSpinner"></span>
+        </div>
+        <h2 class="fw-bold text-dark font-outfit mb-1" style="letter-spacing: -0.02em;" id="ekqrStatusHeading">Confirming Your UPI Payment...</h2>
+        <p class="text-muted mb-3" style="font-size: 0.95rem;" id="ekqrStatusSub">
+            We are verifying payment for Order <strong>#{{ order.id }}</strong> with the bank. Please wait a few seconds.
+        </p>
+        <div class="d-flex flex-wrap justify-content-center gap-2 mb-4">
+            <button type="button" id="btnVerifyEkqrNow" class="btn btn-dark btn-sm rounded-pill px-4 py-2 fw-bold shadow-sm" style="background: #171614;">
+                <i class="bi bi-arrow-repeat me-1"></i> Verify Payment Status
+            </button>
+            <a href="?retry=1" class="btn btn-outline-dark btn-sm rounded-pill px-4 py-2 fw-semibold">
+                <i class="bi bi-qr-code me-1"></i> Open UPI Gateway Again
+            </a>
+        </div>
+        {% else %}
+        <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3" style="width: 72px; height: 72px; background: #fffbeb; color: #d97706; font-size: 2.5rem;">
+            <i class="bi bi-hourglass-split"></i>
+        </div>
+        <h2 class="fw-bold text-dark font-outfit mb-1" style="letter-spacing: -0.02em;">
+            {% if is_fallback_upi %}Complete UPI Payment &amp; Upload Proof{% else %}Order Received &bull; Verify Payment{% endif %}
+        </h2>
+        <p class="text-muted mb-3" style="font-size: 0.95rem;">
+            Thank you, <strong class="text-dark">{{ order.full_name }}</strong>! Order <strong>#{{ order.id }}</strong> is saved. Please complete payment or share your screenshot below.
+        </p>
+        <div class="d-inline-flex align-items-center gap-2 px-3 py-1.5 rounded-pill mb-4 status-badge-pending">
+            <i class="bi bi-hourglass-split text-warning fs-5"></i>
+            <span>Payment Verification Pending</span>
+        </div>
+        {% endif %}
 
         <!-- WhatsApp Quick Action Callout -->
         <div class="p-3 p-md-4 rounded-3 text-start mb-4" style="background: #f7fee7; border: 1px solid #d9f99d;">
@@ -307,5 +345,91 @@
     </div>
 
 </div>
+
+<script>
+function openConfirmationGooglePay() {
+    const vpa = "{{ upi_vpa|default:'Q625585005@ybl' }}";
+    const payee = encodeURIComponent("{{ upi_payee_name|default:'ASHAS STORE' }}");
+    const amount = "{{ order.total_price|floatformat:2 }}";
+    const note = encodeURIComponent("Order_{{ order.id }}");
+    const isAndroid = /android/i.test(navigator.userAgent);
+    const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+
+    if (isAndroid) {
+        window.location.href = `intent://pay?pa=${vpa}&pn=${payee}&am=${amount}&cu=INR&tn=${note}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;end;`;
+    } else if (isIOS) {
+        window.location.href = `tez://upi/pay?pa=${vpa}&pn=${payee}&am=${amount}&cu=INR&tn=${note}`;
+        setTimeout(() => {
+            window.location.href = `upi://pay?pa=${vpa}&pn=${payee}&am=${amount}&cu=INR&tn=${note}`;
+        }, 1200);
+    } else {
+        if (navigator.clipboard) {
+            navigator.clipboard.writeText(vpa).catch(() => {});
+        }
+        alert("Store UPI ID (" + vpa + ") copied! Please pay ₹" + amount + " via Google Pay/PhonePe and upload the screenshot here.");
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    const paymentStatus = "{{ order.payment_status }}";
+    const paymentGateway = "{{ order.payment_gateway }}";
+    const orderId = "{{ order.id }}";
+    const verifyBtn = document.getElementById('btnVerifyEkqrNow');
+
+    async function checkEkqrLive(isManual = false) {
+        try {
+            const res = await fetch(`/checkout/status/${orderId}/`, {
+                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+            });
+            if (res.ok) {
+                const data = await res.json();
+                if (data.status === 'completed') {
+                    window.location.reload();
+                    return true;
+                } else if (isManual && data.status === 'failed') {
+                    window.location.reload();
+                    return false;
+                } else if (isManual) {
+                    const sub = document.getElementById('ekqrStatusSub');
+                    if (sub) {
+                        sub.textContent = "Payment not yet confirmed by the bank. If you already paid, wait 10 seconds or upload your screenshot below / message us on WhatsApp.";
+                    }
+                }
+            }
+        } catch (e) {}
+        return false;
+    }
+
+    if (verifyBtn) {
+        verifyBtn.addEventListener('click', async function() {
+            const orig = this.innerHTML;
+            this.disabled = true;
+            this.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Checking...';
+            await checkEkqrLive(true);
+            this.disabled = false;
+            this.innerHTML = orig;
+        });
+    }
+
+    if ((paymentGateway === 'ekqr' || paymentGateway === 'upigateway') && paymentStatus === 'Pending') {
+        let attempts = 0;
+        const timer = setInterval(async () => {
+            attempts++;
+            const ok = await checkEkqrLive(false);
+            if (ok || attempts >= 15) {
+                clearInterval(timer);
+                if (!ok) {
+                    const sp = document.getElementById('ekqrConfirmSpinner');
+                    const wrap = document.getElementById('ekqrStatusIconWrap');
+                    const hd = document.getElementById('ekqrStatusHeading');
+                    if (sp) sp.remove();
+                    if (wrap) wrap.innerHTML = '<i class="bi bi-hourglass-split"></i>';
+                    if (hd) hd.textContent = 'Payment Verification Pending';
+                }
+            }
+        }, 3000);
+    }
+});
+</script>
 {% endblock %}
 

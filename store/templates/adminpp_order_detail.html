@@ -350,11 +350,11 @@
                 <div class="d-flex align-items-center gap-2">
                     <i class="bi bi-exclamation-triangle-fill text-warning fs-5 flex-shrink-0"></i>
                     <div>
-                        <strong>Checkout Incomplete / Unpaid:</strong> Payment was not captured by Razorpay. Dispatch is locked to prevent shipping unpaid parcels. Use WhatsApp follow-up to recover the order.
+                        <strong>Checkout Incomplete / Unpaid:</strong> Payment has not been confirmed yet. Dispatch is locked to prevent shipping unpaid parcels. Use WhatsApp follow-up to recover the order.
                     </div>
                 </div>
                 <a href="{% url 'adminpp_reconcile_order' order.id %}" class="btn btn-outline-warning text-dark btn-sm rounded-pill px-3 py-1 fw-semibold text-nowrap no-print">
-                    <i class="bi bi-arrow-repeat me-1"></i> Check Razorpay
+                    <i class="bi bi-arrow-repeat me-1"></i> {% if order.payment_gateway == 'ekqr' or order.payment_gateway == 'upigateway' %}Verify Bank / EkQR{% elif order.payment_gateway == 'instamojo' %}Check Instamojo{% else %}Check Razorpay{% endif %}
                 </a>
             </div>
             {% endif %}
@@ -643,6 +643,8 @@
                         <h3 class="h6 m-0 fw-bold text-dark text-uppercase" style="letter-spacing: 0.05em;">
                             {% if order.payment_gateway == 'upi' %}
                                 Direct UPI &amp; Proof Verification
+                            {% elif order.payment_gateway == 'ekqr' or order.payment_gateway == 'upigateway' %}
+                                EkQR Automated UPI Details
                             {% elif order.payment_gateway == 'instamojo' or order.instamojo_payment_id %}
                                 Instamojo Gateway Details
                             {% else %}
@@ -662,6 +664,8 @@
                     <strong class="text-dark fs-6 text-capitalize">
                         {% if order.payment_gateway == 'upi' %}
                             <span class="badge rounded-pill text-white px-2.5 py-1" style="background-color: #6366f1 !important;"><i class="bi bi-qr-code me-1"></i> Direct UPI (GPay / PhonePe / QR)</span>
+                        {% elif order.payment_gateway == 'ekqr' or order.payment_gateway == 'upigateway' %}
+                            <span class="badge rounded-pill text-white px-2.5 py-1" style="background-color: #0d9488 !important;"><i class="bi bi-qr-code-scan me-1"></i> EkQR Automated UPI</span>
                         {% elif order.payment_gateway == 'instamojo' or order.instamojo_payment_id %}
                             <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 px-2 py-1">Instamojo</span>
                         {% else %}
@@ -678,7 +682,7 @@
                 {% if order.payment_gateway == 'upi' %}
                 <div class="mb-2">
                     <span class="text-muted d-block small" style="font-size: 0.72rem; text-transform: uppercase;">Store UPI ID</span>
-                    <code class="text-dark bg-light px-2 py-1 rounded small border fw-bold d-inline-block">{{ order.upi_vpa|default:'vishnuvinod3737-2@okaxis' }}</code>
+                    <code class="text-dark bg-light px-2 py-1 rounded small border fw-bold d-inline-block">{{ order.upi_vpa|default:'Q625585005@ybl' }}</code>
                 </div>
 
                 <div class="mb-2">
@@ -710,10 +714,42 @@
                 <form method="POST" action="{% url 'adminpp_order_detail' order.id %}" class="pt-2 border-top">
                     {% csrf_token %}
                     <input type="hidden" name="action" value="verify_upi">
-                    <button type="submit" class="btn btn-success w-100 py-2 rounded-pill fw-bold text-white shadow-sm d-flex align-items-center justify-content-center gap-2" onclick="return confirm('Verify that payment of Rs {{ order.total_price }} was credited to {{ order.upi_vpa|default:'vishnuvinod3737-2@okaxis' }}?');">
+                    <button type="submit" class="btn btn-success w-100 py-2 rounded-pill fw-bold text-white shadow-sm d-flex align-items-center justify-content-center gap-2" onclick="return confirm('Verify that payment of Rs {{ order.total_price }} was credited to {{ order.upi_vpa|default:'Q625585005@ybl' }}?');">
                         <i class="bi bi-check-circle-fill fs-5"></i> <span>Verify Payment &amp; Mark as PAID</span>
                     </button>
                 </form>
+                {% endif %}
+
+                {% elif order.payment_gateway == 'ekqr' or order.payment_gateway == 'upigateway' %}
+                <div class="mb-2">
+                    <span class="text-muted d-block small" style="font-size: 0.72rem; text-transform: uppercase;">UPI Transaction / UTR ID</span>
+                    {% if order.upi_utr %}
+                    <code class="text-success bg-success bg-opacity-10 px-2 py-1 rounded small fw-bold border border-success border-opacity-25 d-inline-block">{{ order.upi_utr }}</code>
+                    {% else %}
+                    <span class="text-muted small">Not captured yet</span>
+                    {% endif %}
+                </div>
+
+                {% if order.razorpay_order_id %}
+                <div class="mb-3">
+                    <span class="text-muted d-block small" style="font-size: 0.72rem; text-transform: uppercase;">EkQR Reference ID</span>
+                    <code class="text-dark bg-light px-2 py-1 rounded small border d-inline-block">{{ order.razorpay_order_id }}</code>
+                </div>
+                {% endif %}
+
+                {% if order.payment_status != 'Completed' %}
+                <div class="pt-2 border-top d-flex flex-column gap-2">
+                    <a href="{% url 'adminpp_reconcile_order' order.id %}" class="btn btn-outline-primary btn-sm rounded-pill w-100 py-1.5 fw-semibold d-inline-flex align-items-center justify-content-center gap-1.5">
+                        <i class="bi bi-arrow-repeat"></i> <span>Verify Payment with EkQR API</span>
+                    </a>
+                    <form method="POST" action="{% url 'adminpp_order_detail' order.id %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="verify_upi">
+                        <button type="submit" class="btn btn-success btn-sm w-100 py-1.5 rounded-pill fw-bold text-white d-flex align-items-center justify-content-center gap-1.5" onclick="return confirm('Confirm Rs {{ order.total_price }} was received in PhonePe Business / Bank account for Order #{{ order.id }}?');">
+                            <i class="bi bi-check-circle-fill"></i> <span>Mark Manually Paid (Bank Verified)</span>
+                        </button>
+                    </form>
+                </div>
                 {% endif %}
 
                 {% elif order.payment_gateway == 'instamojo' or order.instamojo_payment_id %}

@@ -456,6 +456,9 @@
             <span class="badge bg-light text-secondary border rounded-pill px-2 py-0.5 small d-none d-sm-inline-flex">0% Fee</span>
         </div>
         <div class="d-flex align-items-center gap-2 w-100 w-md-auto flex-wrap">
+            <a href="?payment={{ payment_filter }}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if start_date %}&start_date={{ start_date }}{% endif %}{% if end_date %}&end_date={{ end_date }}{% endif %}&sync=true" class="btn btn-sm btn-success rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold" title="Sync latest payments directly from EkQR & gateways">
+                <i class="bi bi-arrow-repeat"></i> <span>Sync UPI Payments</span>
+            </a>
             <button type="button" class="btn btn-sm btn-outline-dark rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold" onclick="copyWebhookEndpoint('{{ upigateway_webhook_url }}', this)" title="Copy automated UPI webhook URL for EkQR dashboard">
                 <i class="bi bi-clipboard"></i> <span>Copy Webhook URL</span>
             </button>
@@ -651,7 +654,7 @@
                     <div class="text-end">
                         <span class="text-muted small d-block" style="font-size: 0.7rem;">PAYMENT ID</span>
                         {% if order.payment_status == 'Completed' %}
-                            <code class="text-success bg-success bg-opacity-10 px-2 py-1 rounded small fw-bold border border-success border-opacity-25" style="font-size: 0.72rem;">{{ order.razorpay_payment_id|default:"Captured" }}</code>
+                            <code class="text-success bg-success bg-opacity-10 px-2 py-1 rounded small fw-bold border border-success border-opacity-25" style="font-size: 0.72rem;">{{ order.upi_utr|default:order.razorpay_payment_id|default:"Captured" }}</code>
                         {% elif order.payment_status == 'Refunded' %}
                             <code class="text-secondary bg-light px-2 py-1 rounded small border" style="font-size: 0.68rem;">Auto-Refunded</code>
                         {% else %}
@@ -738,16 +741,37 @@
                 <div class="p-2.5 rounded-3 mb-2 border" style="background: #FFFDF9; border-color: rgba(217, 119, 6, 0.25) !important;">
                     <div class="d-flex justify-content-between align-items-center mb-1">
                         <span class="small fw-bold text-dark text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.05em;">
-                            <i class="bi bi-hourglass-split text-warning me-1"></i> Awaiting Payment
+                            <i class="bi bi-hourglass-split text-warning me-1"></i> {% if order.payment_gateway == 'upi' %}UPI Proof Pending{% else %}Awaiting Payment{% endif %}
                         </span>
                         <span class="badge bg-warning bg-opacity-25 text-dark border border-warning border-opacity-50 small">Unpaid</span>
                     </div>
+                    {% if order.upi_utr %}
+                    <div class="mb-1">
+                        <code class="text-dark bg-white px-2 py-0.5 rounded border small" style="font-size: 0.72rem;">UTR: {{ order.upi_utr }}</code>
+                    </div>
+                    {% endif %}
+                    {% if order.display_payment_screenshot %}
+                    <div class="mb-2">
+                        <a href="{{ order.display_payment_screenshot }}" target="_blank" class="badge bg-light border text-primary text-decoration-none py-1 px-2 d-inline-flex align-items-center gap-1 shadow-sm" style="font-size: 0.72rem;">
+                            <i class="bi bi-image"></i> View Payment Screenshot
+                        </a>
+                    </div>
+                    {% endif %}
                     {% if order.tracking_notes %}
                     <p class="text-secondary small mb-2" style="font-size: 0.75rem;">
                         <span class="text-dark fw-medium"><i class="bi bi-info-circle me-1"></i>{{ order.tracking_notes }}</span>
                     </p>
                     {% endif %}
                     <div class="d-flex flex-wrap gap-2 pt-1">
+                        {% if order.payment_gateway == 'upi' %}
+                        <a href="{% url 'adminpp_verify_upi_payment' order.id %}" class="btn btn-success btn-sm rounded-pill px-3 py-1.5 flex-grow-1 text-center d-inline-flex align-items-center justify-content-center gap-1 shadow-sm fw-bold" onclick="return confirm('Verify payment of Rs {{ order.total_price }} for Order #{{ order.id }} ({{ order.full_name }})?');">
+                            <i class="bi bi-check-circle-fill"></i> Verify &amp; Mark Paid
+                        </a>
+                        {% else %}
+                        <a href="{% url 'adminpp_reconcile_order' order.id %}" class="btn btn-outline-primary btn-sm rounded-pill px-3 py-1.5 flex-grow-1 text-center d-inline-flex align-items-center justify-content-center gap-1 shadow-sm fw-semibold" title="Check payment gateway if customer already paid">
+                            <i class="bi bi-arrow-repeat"></i> {% if order.payment_gateway == 'ekqr' or order.payment_gateway == 'upigateway' %}Verify EkQR{% elif order.payment_gateway == 'instamojo' %}Check Instamojo{% else %}Check Razorpay{% endif %}
+                        </a>
+                        {% endif %}
                         <a href="{{ order.whatsapp_recovery_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-sm rounded-pill px-3 py-1.5 flex-grow-1 card-whatsapp-link text-center d-inline-flex align-items-center justify-content-center gap-1 shadow-sm fw-bold">
                             <i class="bi bi-whatsapp"></i> WhatsApp Follow Up
                         </a>
@@ -805,6 +829,10 @@
                             {% if order.payment_gateway == 'upi' %}
                                 <span class="badge rounded-pill text-white mt-1 d-inline-flex align-items-center gap-1 shadow-sm" style="font-size: 0.65rem; background-color: #6366f1 !important;">
                                     <i class="bi bi-qr-code"></i> Direct UPI
+                                </span>
+                            {% elif order.payment_gateway == 'ekqr' or order.payment_gateway == 'upigateway' %}
+                                <span class="badge rounded-pill text-white mt-1 d-inline-flex align-items-center gap-1 shadow-sm" style="font-size: 0.65rem; background-color: #0d9488 !important;">
+                                    <i class="bi bi-qr-code-scan"></i> EkQR UPI
                                 </span>
                             {% endif %}
                             {% if order.payment_status == 'Completed' %}
