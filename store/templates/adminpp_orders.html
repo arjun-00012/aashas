@@ -447,25 +447,31 @@
     </form>
 
     <!-- Active UPI Gateway Summary -->
-    <div class="card-admin p-3 mb-3 d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-2" style="background: #FAFDF9; border-left: 4px solid #16a34a;">
-        <div class="d-flex align-items-center gap-2 flex-wrap">
-            <span class="badge bg-success rounded-pill px-2.5 py-1 text-uppercase fw-bold" style="font-size: 0.72rem;">
-                <i class="bi bi-shield-check me-1"></i> Live UPI Gateway
-            </span>
-            <span class="fw-bold text-dark small">EkQR • PhonePe Business: <code class="text-success fw-bold">Q625585005@ybl</code></span>
-            <span class="badge bg-light text-secondary border rounded-pill px-2 py-0.5 small d-none d-sm-inline-flex">0% Fee</span>
+    <div class="card-admin p-3 mb-3" style="background: #FAFDF9; border-left: 4px solid #16a34a;">
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-2">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span class="badge bg-success rounded-pill px-2.5 py-1 text-uppercase fw-bold" style="font-size: 0.72rem;">
+                    <i class="bi bi-shield-check me-1"></i> Live UPI Gateway
+                </span>
+                <span class="fw-bold text-dark small">EkQR • PhonePe Business: <code class="text-success fw-bold">Q625585005@ybl</code></span>
+                <span class="badge bg-light text-secondary border rounded-pill px-2 py-0.5 small d-none d-sm-inline-flex">0% Fee</span>
+            </div>
+            <div class="d-flex align-items-center gap-2 w-100 w-md-auto flex-wrap">
+                <a href="?payment={{ payment_filter }}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if start_date %}&start_date={{ start_date }}{% endif %}{% if end_date %}&end_date={{ end_date }}{% endif %}&sync=true" class="btn btn-sm btn-success rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold" title="Sync latest payments directly from EkQR & gateways">
+                    <i class="bi bi-arrow-repeat"></i> <span>Sync UPI Payments</span>
+                </a>
+                <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold" onclick="testWebhookCall('upigateway', this)" title="Verify UPIGateway / EkQR webhook endpoint is live">
+                    <i class="bi bi-activity"></i> <span>Test Webhook</span>
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-dark rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold" onclick="copyWebhookEndpoint('{{ upigateway_webhook_url }}', this)" title="Copy automated UPI webhook URL for EkQR dashboard">
+                    <i class="bi bi-clipboard"></i> <span>Copy Webhook URL</span>
+                </button>
+                <a href="https://ekqr.in" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-dark rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold">
+                    <i class="bi bi-box-arrow-up-right"></i> <span>EkQR Portal</span>
+                </a>
+            </div>
         </div>
-        <div class="d-flex align-items-center gap-2 w-100 w-md-auto flex-wrap">
-            <a href="?payment={{ payment_filter }}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if start_date %}&start_date={{ start_date }}{% endif %}{% if end_date %}&end_date={{ end_date }}{% endif %}&sync=true" class="btn btn-sm btn-success rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold" title="Sync latest payments directly from EkQR & gateways">
-                <i class="bi bi-arrow-repeat"></i> <span>Sync UPI Payments</span>
-            </a>
-            <button type="button" class="btn btn-sm btn-outline-dark rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold" onclick="copyWebhookEndpoint('{{ upigateway_webhook_url }}', this)" title="Copy automated UPI webhook URL for EkQR dashboard">
-                <i class="bi bi-clipboard"></i> <span>Copy Webhook URL</span>
-            </button>
-            <a href="https://ekqr.in" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-dark rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 fw-semibold">
-                <i class="bi bi-box-arrow-up-right"></i> <span>EkQR Portal</span>
-            </a>
-        </div>
+        <div id="upigatewayTestStatus" class="mt-2 small w-100" style="display: none;"></div>
     </div>
 
     <div class="card-admin p-3 p-md-4">

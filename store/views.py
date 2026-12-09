@@ -2505,11 +2505,11 @@ def adminpp_test_webhook(request, gateway):
                 'message': '✓ Razorpay Webhook endpoint is live, active and responding (HTTP 200 OK)!',
                 'webhook_url': request.build_absolute_uri(reverse('razorpay_webhook'))
             })
-        elif gw in ('upigateway', 'upi'):
+        elif gw in ('upigateway', 'upi', 'ekqr'):
             return JsonResponse({
                 'status': 'success',
-                'gateway': 'UPIGateway',
-                'message': '✓ UPIGateway Webhook endpoint is live, active and responding (HTTP 200 OK)!',
+                'gateway': 'EkQR / UPIGateway',
+                'message': '✓ EkQR / UPIGateway Webhook endpoint is live, active and responding (HTTP 200 OK)!',
                 'webhook_url': request.build_absolute_uri(reverse('upigateway_webhook'))
             })
     return JsonResponse({'status': 'error', 'message': 'Invalid request.'}, status=400)
