@@ -956,19 +956,19 @@
     .full-width-spotlight-stage {
         position: relative;
         width: 100%;
-        height: clamp(440px, 66vh, 560px);
+        height: clamp(500px, 74vh, 620px);
         overflow: hidden;
     }
 
     @media (min-width: 768px) {
         .full-width-spotlight-stage {
-            height: 600px;
+            height: 640px;
         }
     }
 
     @media (min-width: 1024px) {
         .full-width-spotlight-stage {
-            height: 680px;
+            height: 720px;
         }
     }
 
@@ -986,7 +986,7 @@
         width: 100%;
         height: 100%;
         object-fit: cover;
-        object-position: center 34%;
+        object-position: center top;
         transition: transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
@@ -997,7 +997,7 @@
     .full-width-spotlight-overlay {
         position: absolute;
         inset: 0;
-        background: linear-gradient(to top, rgba(6, 6, 5, 0.92) 0%, rgba(6, 6, 5, 0.56) 40%, rgba(6, 6, 5, 0.16) 72%, transparent 100%);
+        background: linear-gradient(to top, rgba(6, 6, 5, 0.94) 0%, rgba(6, 6, 5, 0.72) 38%, rgba(6, 6, 5, 0.14) 60%, transparent 100%);
         pointer-events: none;
     }
 
@@ -1025,34 +1025,34 @@
         height: 100%;
         align-items: flex-end;
         justify-content: center;
-        padding: 2rem 1.25rem 3.5rem;
+        padding: 2rem 1.25rem 2.25rem;
         text-align: center;
     }
 
     @media (min-width: 768px) {
         .full-width-spotlight-content {
-            padding: 3rem 2rem 5rem;
+            padding: 3rem 2rem 3rem;
         }
     }
 
     .full-width-spotlight-title {
         font-family: 'Urbanist', sans-serif;
-        font-size: clamp(2rem, 5vw, 3.25rem);
+        font-size: clamp(1.5rem, 4.2vw, 2.85rem);
         font-weight: 500;
         color: #FFFFFF;
-        margin: 0 0 0.5rem 0;
+        margin: 0 0 0.65rem 0;
         letter-spacing: -0.02em;
         line-height: 1.15;
     }
 
     .full-width-spotlight-desc {
         font-family: 'IBM Plex Sans', sans-serif;
-        font-size: clamp(0.92rem, 2vw, 1.1rem);
+        font-size: clamp(0.88rem, 1.8vw, 1.05rem);
         font-weight: 400;
         color: rgba(255, 255, 255, 0.9);
-        max-width: 580px;
-        margin: 0 auto 1.75rem auto;
-        line-height: 1.6;
+        max-width: 600px;
+        margin: 0 auto 1.35rem auto;
+        line-height: 1.55;
     }
 
     .full-width-spotlight-btn {
@@ -1748,18 +1748,17 @@
 
     <div id="section-lookbook" class="oldtheory-editorial-wrapper" aria-label="Official Editorial Collections">
 
-        <section class="full-width-spotlight-section" aria-label="Beyond the basics spotlight">
+        <section class="full-width-spotlight-section" aria-label="Oakley Splice Sunglasses (2002–2005) spotlight">
             <div class="full-width-spotlight-stage">
                 <picture class="full-width-spotlight-picture">
                     <source media="(min-width: 768px)" srcset="{% static 'images/lookbook/look_4.jpg' %}">
-                    <img src="{% static 'images/lookbook/look_4_mobile.jpg' %}" alt="Beyond the basics — ASHAS Statement Eyewear &amp; Accessories" class="full-width-spotlight-img" loading="lazy">
+                    <img src="{% static 'images/lookbook/look_4_mobile.jpg' %}" alt="Oakley Splice Sunglasses (2002–2005) — ASHAS Statement Eyewear" class="full-width-spotlight-img" loading="lazy">
                 </picture>
                 <div class="full-width-spotlight-overlay" aria-hidden="true"></div>
                 <div class="full-width-spotlight-content">
                     <div class="w-100" style="max-width: 860px;">
-                        <span class="full-width-spotlight-eyebrow">Eyewear Editorial</span>
-                        <h2 class="full-width-spotlight-title">Beyond the basics.</h2>
-                        <p class="full-width-spotlight-desc">Challenging the ordinary with futuristic rimless shades, gothic silver, and architectural statement pieces designed to redefine modern street luxury.</p>
+                        <h2 class="full-width-spotlight-title">Oakley Splice Sunglasses (2002–2005)</h2>
+                        <p class="full-width-spotlight-desc">Designed by Peter Yee, the Splice sunglasses are known for their sculpted, biomechanical Y2K look and multi-piece "spliced" frame construction.</p>
                         <div class="d-flex justify-content-center">
                             <a href="{% url 'category_detail' 'shades' %}" class="full-width-spotlight-btn" title="Explore Shades">
                                 <span>Explore Shades</span>
